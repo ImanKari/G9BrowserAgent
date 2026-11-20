@@ -1,12 +1,12 @@
 // engine/launch.js — start a real Edge/Chrome/CfT with a private CDP pipe, and stop it cleanly.
 //
-// Engine 2 (decisions D2/D3, AIGuide §2.0) is a stock browser process that G9BrowserAgent starts and owns. It is driven over
+// Engine 2 (decisions D2/D3, .agents/skills/g9-browser-agent/references/decisions.md §2.0) is a stock browser process that G9BrowserAgent starts and owns. It is driven over
 // --remote-debugging-pipe: the browser's fd 3/4 carry CDP, so there is no debugging port for
 // anything else on the machine to find, and the browser identifies no differently from one a person
 // started (no --enable-automation, ever). Headless by default: `--headless=new` is the full browser
 // with no platform window, so none of the states that make Chromium stop rendering and silently
 // drop input on a person's desktop — minimized, covered, locked, another virtual desktop — exist
-// (AIGuide §2.8.1).
+// (.agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1).
 //
 // launchBrowser(opts) → { pid, conn, argv, args, browser, profileDir, …, exited, close() }
 // Every switch and why it is there: engine/README.md.

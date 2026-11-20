@@ -8,7 +8,7 @@
  * last approved), across both stores — the extension's and the launched engines'. The approval is
  * pinned to the store the flow was listed from.
  *
- * Only a person approves (AIGuide §8c): nothing here runs on a timer, nothing approves in bulk,
+ * Only a person approves (.agents/skills/g9-browser-agent/references/regression-memory.md §8c): nothing here runs on a timer, nothing approves in bulk,
  * and every approval asks once more before it happens. This view and the extension panel are the
  * only two approval paths.
  */

@@ -473,7 +473,7 @@ node setup/check.mjs        # only the checks your change needs
 
 **انتشارها** از پایپ‌لاین Azure DevOps (`azure-pipelines.yml`) می‌آیند که منبع اصلی است: همه‌ی بررسی‌های آفلاین را روی ویندوز و مجموعه‌تست‌های قابل‌حمل را روی لینوکس و macOS اجرا می‌کند، بسته‌ها را روی هر سیستم می‌سازد، تست واقعی به‌روزرسانی را روی هر کدام اجرا می‌کند، همه‌ی فایل‌ها را بررسی می‌کند و فقط بعد از آن — از شاخه‌ی `main` — نسخه را تگ می‌زند، مخزن را در GitHub آینه می‌کند و GitHub Release را منتشر می‌کند.
 
-پیش از تغییر کد، [AIGuide.md](AIGuide.md) (تصمیم‌های طراحی و تاریخچه‌ی تغییرات) و بخش [Changing this codebase در مرجع فنی](docs/REFERENCE.md#changing-this-codebase) را بخوانید. هر تغییری در AIGuide.md ثبت می‌شود و نسخه را بالا می‌برد.
+پیش از تغییر کد، [AGENTS.md](AGENTS.md) و skill ای را که به آن می‌رساند (تصمیم‌های طراحی، محدودیت‌ها، تست‌ها؛ تاریخچه در [CHANGELOG.md](CHANGELOG.md)) و بخش [Changing this codebase در مرجع فنی](docs/REFERENCE.md#changing-this-codebase) را بخوانید. هر تغییری در CHANGELOG.md و skill ثبت می‌شود و نسخه را بالا می‌برد.
 
 مستندات بیشتر (انگلیسی):
 [مرجع فنی](docs/REFERENCE.md) ·

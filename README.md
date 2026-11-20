@@ -566,9 +566,9 @@ runs every offline check on Windows and the portable suites on Linux and macOS, 
 on each system, runs the real update test on each, verifies every file, and only then — from `main` —
 tags the version, mirrors the repository to GitHub and publishes the GitHub Release.
 
-Before changing the code, read [AIGuide.md](AIGuide.md) (design decisions and the change log) and
-the [technical reference](docs/REFERENCE.md#changing-this-codebase). Every change is recorded in
-AIGuide.md and bumps the version.
+Before changing the code, read [AGENTS.md](AGENTS.md) and the skill it routes to (design decisions, constraints, tests;
+`.agents/skills/g9-browser-agent/`) and the [technical reference](docs/REFERENCE.md#changing-this-codebase). Every change
+is recorded in [CHANGELOG.md](CHANGELOG.md) and in the skill, and bumps the version.
 
 More documentation:
 [technical reference](docs/REFERENCE.md) ·

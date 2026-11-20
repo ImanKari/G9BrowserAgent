@@ -1,6 +1,6 @@
 /**
  * Per-user browser policies that keep Engine 1 (the extension in the QA's own browser) working
- * when its window is covered or its tab is in the background (docs/INSTALL.md "Background policies (HKCU)", AIGuide §2.8.1).
+ * when its window is covered or its tab is in the background (docs/INSTALL.md "Background policies (HKCU)", .agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1).
  *
  * Rules this module keeps, and why:
  *   - HKCU ONLY. Every key is asserted to start with HKCU\ before any command is built; HKLM is

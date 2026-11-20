@@ -1,1938 +1,10 @@
-# AIGuide — G9BrowserAgent
+# Changelog
 
-**Purpose of this file.** This is the durable record of what exists in this codebase, why it was built this way, and what is deliberately absent. Read it before changing anything. Update it after changing anything — see [Rules for changing this codebase](#rules-for-changing-this-codebase) at the end.
+Every version of G9BrowserAgent, newest first: what changed, why, and the bugs found on the way. Entries dated before
+2026-09-21 describe v1 (a bridge, four control modes, a workspace allowlist) and are superseded by the skills. Current
+capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here.
 
-**Status:** v3.10.0, 2026-11-17 — every report in the suggestions box answered (§9, the 3.10.0 entry): waits see open shadow roots and end early ("stalled") when the page stops changing, `wait response:`, `browser_console inject` / `expressionFile`, `painting:false` on a hidden page, `browser_tabs action:"restore"` after a daemon restart, `load` in browser_status, `launch profileFrom` (a signed-in profile of one's own), a service-account daemon named everywhere. v3.9.6, 2026-11-17 — several agents at once no longer stall the daemon: console and network events are written in batches, one per tab per turn of the event loop (each event had copied its tab's whole buffer twice, on microtasks, and the daemon answered nothing for minutes), and an MCP client running as Windows SYSTEM never starts the daemon (§9, the 3.9.6 entry). v3.9.5, 2026-11-05 — the runner work of 3.9.0–3.9.5, published together: savepoints, permissions and the OS as preconditions, `@write` flows bracketed, `capture`, a device suite 2.5 times faster, `/pilot` for protocol-2 bridges (§9, the 3.9.x entries). v3.8.13, 2026-11-04 — `--device-url http://host:port` runs device flows against a bridge at an address, with no adb and no forward: a phone on another machine through a relay, a simulator, a desktop build (§9, the 3.8.13 entry). v3.8.12, 2026-11-04 — the failure bundle asks for its trace with the reason `flow failed: step N (action): …`, so a trace explainer (G9AppPilot `g9pilot trace --file`) explains it as the failure, not as a trace on request (§9, the 3.8.12 entry). v3.8.11, 2026-11-04 — a failed device flow keeps its failure bundle: the app's black-box trace (`trace.capture`) and its screen, beside the report, with a summary of what was busy, the warnings and errors and the failed requests of that flow (§9, the 3.8.11 entry). v3.8.10, 2026-11-04 — a device flow builds its own start state: `preconditions` { net, clock, seed, flags, bridge, cleanup } are sent as bridge commands before the first step and put back after the flow, failed or not; an unknown key is refused (§9, the 3.8.10 entry). v3.8.9, 2026-11-04 — five new device steps: `longPress`, `swipe` and `scroll` (a finger drag; scroll names where the content goes), `screenshot` (the app window kept beside the report) and `expectEvent` (an event of the app, raised since the step before, waited for; the bridge's event stream is read for the flow) (§9, the 3.8.9 entry). v3.8.8, 2026-11-04 — a device flow's report carries what the app's own always-awake checks noticed while it ran (`oracle.list`: a JS error, a nameless control, a raw key on screen) — logged as «⚠ noticed», kept as the flow's `noticed`, never a step's verdict (§9, the 3.8.8 entry). v3.8.7, 2026-11-04 — the host watch: the daemon reads the memory of the local servers its agents test (and its own) and warns the agents when one passes 4 GB or grows faster than 2 GB an hour — a looping dev-server watcher once took 109 GB (§9, the 3.8.7 entry). v3.8.6, 2026-11-03 — a key signs only a bridge that asks for signatures (a lab hands its key to every device lane) (§9, the 3.8.6 entry). v3.8.5, 2026-11-03 — a device flow can set up its own start state: the `bridge` step sends one bridge command and the report marks it `setup` (§9, the 3.8.5 entry). v3.8.4, 2026-11-03 — a lab machine signs with its own key (`G9_DEVICE_SIGNING_KID` names the key `G9_SECRET_DEVICE_SIGNING_KEY` carries), and a suite may say `"stopOn": "never"` outright (§9, the 3.8.4 entry). v3.8.3, 2026-11-03 — signed device bridges: a bridge whose hello says `signatureRequired` gets every request signed (ECDSA P-256, four `X-G9P-*` headers, the device clock corrected and a `CLOCK_SKEW` retried once); the key is found where the project's device profile says (`signing`: a file, the Windows Credential Manager, the macOS keychain) or in `G9_SECRET_DEVICE_SIGNING_KEY`, never printed (§9, the 3.8.3 entry; docs/DEVICE_BRIDGE.md «Signed bridges»). v3.8.2, 2026-10-22 — the ten findings of a code review of 3.7–3.8.1 fixed (§9, the 3.8.2 entry): secrets masked in derailed reports, no device shell injection, no flow written outside the library, a hung browser no longer taken for an exited one, and `finish` safe against calls in flight. v3.8.1, 2026-10-21 — the first four suggestions-box reports (§9, the 3.8.1 entry): launched
-Edge starts again (Edge 155's compat-layer relaunch), a SYSTEM-account daemon is named and `auto` falls
-back to Chrome, an invalid device flow outside a run no longer stops it, and an agent keeps its own
-current tab. Built and published by hand (no pipeline minutes). v3.8.0, 2026-10-15 — the agent-facing text is layered: a core under 2,048 characters (clients cut server instructions at 4,096, older ones at 2,048 — the 13,300-character instructions lost everything after "Acting"), twelve topic guides and a per-tool reference generated from the schemas (`mcp/guides.js`; resources `g9://guide/<topic>`, `g9://tool/<name>`, and `browser_status guide:"…"` answered without a browser); and `browser_tabs action:"finish"` — the last working agent detaches the debugger from the person's browser (§9, the 3.8.0 entry). Before it, v3.7.0, 2026-10-15 — device apps are the project's data: `g9.project.json` `devices` declares them, one generic driver (`runner/drivers/device.mjs`) drives any app that speaks the QA bridge protocol ([docs/DEVICE_BRIDGE.md](docs/DEVICE_BRIDGE.md)), and the device steps `tapFeature`, `zoomToFeature`, `longPressFeature`, `selectItem`, `setValue`, `popupButton` and the `onScreen` oracle join the vocabulary (§9, the 3.7.0 entry). Before it, v3.6.3, 2026-10-13 — the published 3.6 release (3.6.0–3.6.2 never passed the pipeline; §9, the 3.6.3 entry). 3.6.1 (§9): the macOS self-update moves the new bundle into place (a copy was stopped by macOS on a real Mac). 3.6.0 (§9, the 3.6.0 entry): the "Human Wave" icon everywhere; the
-desktop updater clears the way before it installs (the agents' MCP servers no longer make every
-install fail), installs on demand with **Force install**, and a Mac updates itself instead of opening
-the release page; and the next agent field report — case-sensitive and literal name matching, an
-error `code` on every actionable error, `navigated` / `expectSamePage`, focus-aware `set_value` on
-custom sliders, an emptied file input that is `indeterminate`, not an error, and session cookies that
-survive a relaunch of a launched profile. **TEMPORARY in 3.6: the suggestions box** (`browser_issue
-action:"feedback"`, see [Rules](#rules-for-changing-this-codebase) item 9) — remove it in a later
-version. 3.5.0 (§9, the 3.5.0 entry): one icon drawn in code for the
-extension, app, installer and tray; the desktop app starts at sign-in by default and says where it
-went when its window closes; and every general point of an agent's field report — a call log with
-idempotent `opId`s and pending answers, interaction by role/name/selector with safe retries,
-`set_value`, strict argument names, a quota-proof ref store, dialogs scoped to their tab, idle claims
-and a release that detaches, downloads that cannot be lost, files in and out over MCP, a headless
-stealth user agent that no longer says HeadlessChrome, and a handoff into a persistent profile with
-its proxy. 3.4.0 makes long, unattended work reliable and cheap (§9, the
-3.4.0 entry): every step before a CDP command is bounded, a watchdog recovers a tab whose call is
-stuck, close never waits behind a stuck call, and the state chain cannot hold a reply. A stateless
-MCP client keeps its tabs and session names across sessions. Snapshots take scopes, filters and diffs
-(stable refs). Waits take predicates, and evaluate jobs run in the page for hours. Files are
-fetched and saved on the browser's machine, and a batch runs many steps in one call. Still 15 tools;
-EXT-04 is done. 3.2.0 adds the live view (a headless tab watched from the person's
-browser, opened by an agent if it wishes), flow libraries per project and site with the approvals and
-baselines that travel with the flows (§6.10), and puts G9BrowserAgent on a server: MCP over HTTP with a bearer
-token (`mcp/http.mjs`) and `docker/`, a browser node image (a web desktop you watch, its Chromium
-carrying the extension, the daemon, the endpoint), one container per account (§5, §6.7, §9). On a
-node, the extension's own storage does not survive a browser start (§8.4). On 3.2.0, `check.mjs --release`:
-21 of 21 checks (unit 690 in 15 suites), Engine 2 live 373/0, Engine 1 live 212/0 (§9). Two engines (the extension in the person's own browser, and real
-Edge/Chrome/Chrome for Testing that the daemon launches), one local daemon `g9d`, one MCP shim per
-agent, fifteen tools, a pure human-input library, three stealth levels, an Electron desktop shell and a
-per-user installer that is **not code-signed**. 3.0.0 is the side-panel redesign (decisions U1–U10,
-§6.10; §9): agents per project, project-scoped auto-attach, a
-blocked-agent alert, Automation and Issues grouped by site, one visual system. 3.0.1 adds the owner's
-icon and `setup/check.mjs`, which runs only the checks a change needs, several at a time (§7). 3.0.2
-prepares the repository for publication: the planning documents are gone and what they held that still
-matters is in this file (§2, §6.10, §8.5, §8.6) and the guides (§9, the 3.0.2 entry). On
-2026-09-25, on 3.0.1: every offline check through `check.mjs --all` (unit 651 in 12 suites, self-test,
-extension suite, panel render, links) in 142 s. On 3.0.0: unit 638/638 in 11 suites, self-test 136/136, extension suite 82/82, desktop 14/14 files, the
-packaged build 7/7 (`G9-Setup-3.0.0.exe`), Engine 2 live test 366/0, the isolated Engine 1 live test
-198/0 on Edge with the real popout, and the panel render check clean. On 2026-09-24, on 2.0.2, the
-unit suite passed three times in a row.
-On 2026-09-23, on 2.0.1 (the final pass): daemon contract 15/15, render check 4/4 scenarios, the
-isolated Engine 1 live test 196/0 on Chrome, the background-state matrix exit 0, bench 0 failures at
-1/4/8/16 contexts, 10-minute endurance 93 iterations 0 failures, and the stealth matrix over 7
-configurations with the public detector pages. The measured numbers are in §7 and in the §9 entries
-for 2.0.1 and 2.0.2. What is still open is in §8; nothing there is fixed by being listed.
-**Created:** 2026-08-31
-
-**Reading order:** §§1–8c describe v3.0.0 as built (v2.0.0, plus the review fixes and final pass of 2.0.1, the three
-flaky-test defects and the browser close budget of 2.0.2, the popout fix of 2.0.3, and the side panel of 3.0.0). §9 is history: entries dated before 2026-09-21
-describe v1 (a bridge, four control modes, a workspace allowlist) and are superseded wherever §§1–8
-say otherwise. The binding module contracts are [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)
-(signatures, message shapes, file locations) and [docs/DAEMON_PROTOCOL.md](docs/DAEMON_PROTOCOL.md)
-(the wire); the design and its reasons are §2 here: the twelve decisions D1–D12 (§2.0), the
-verified Chromium facts and their sources (§2.8) and the standing rules R1–R9 (§2.9). The v3 side-panel
-decisions U1–U10 are in §6.10, the v1 backlog items EXT-01 … EXT-17 in §8.5.
-Where this file and ARCHITECTURE_V2 disagree about a signature, ARCHITECTURE_V2 wins and this file is
-wrong — fix it. Owner-facing guides: [docs/STEALTH.md](docs/STEALTH.md), [docs/HUMANIZE.md](docs/HUMANIZE.md),
-[docs/INSTALL.md](docs/INSTALL.md), [engine/README.md](engine/README.md) (every launch switch and why),
-[desktop/README.md](desktop/README.md), [runner/README.md](runner/README.md).
-
----
-
-## 1. What this is
-
-G9BrowserAgent lets any number of AI agents drive real Chromium browsers at DevTools depth through MCP, with
-human-like input and evidence a person can review afterwards. v2 has two engines behind one tool layer:
-
-- **Engine 1 — the extension.** An MV3 extension in the QA person's own Edge or Chrome: their profile,
-  cookies and logins. For authoring (recording), exploring and attended runs.
-- **Engine 2 — a launched browser.** A stock Edge, Chrome or Chrome for Testing (CfT) that the daemon
-  starts on a G9BrowserAgent-owned profile and drives over `--remote-debugging-pipe`, headless by default. For
-  unattended runs, parallel agents and long flows. Headless, it has no window on the person's desktop,
-  so the states that stop a window rendering (minimized, covered, locked, another virtual desktop) do
-  not exist for it — a fact from Chromium's source (§2.8.1); a locked session was not measured (§8.2).
-
-```
-AI agent ──stdio MCP──▶ mcp/shim.mjs ──WS /g9──▶ daemon/g9d.mjs ──(in-process)──▶ Engine 2 runtime
-AI agent ──stdio MCP──▶ mcp/shim.mjs ──WS /g9──┘      │   ▲                          engine/manager.js
-runner/g9.mjs ────────▶ mcp/shim.mjs ──WS /g9──┘      │   │                          extension/tools/index.js (platform-cdp)
-desktop (Electron) ───────────────────WS /g9──────────┘   │                          ──pipe CDP──▶ Edge/Chrome/CfT
-                                                          │
-extension/sw.js (Engine 1) ───────────WS /g9──────────────┘   tools run INSIDE the extension (platform-extension)
-```
-
-- **One daemon per machine**, `g9d`, on `127.0.0.1:${G9_PORT:-8765}`. It owns engines, browser
-  contexts, tab handles, tab ownership, halts, evidence runs and the scheduler. Nobody has to start it:
-  the first MCP shim that finds no daemon spawns it (detached, hidden), and it exits after
-  `settings.idleExitMinutes` (default 60) with no client, no launched browser and no schedule.
-- **One shim per agent.** Every AI client launches `mcp/shim.mjs` (stdio MCP). The shim serves the
-  schemas and instructions and forwards calls verbatim, adding only `caller.name`.
-- **The same tool code in both engines.** `extension/tools/*.js` run inside the extension's service
-  worker over `chrome.debugger` (Engine 1) and inside the daemon over a CDP pipe (Engine 2). The
-  difference is one seam, `extension/lib/platform.js` (§4.6).
-- **The runner is an agent.** `runner/g9.mjs` speaks MCP through the same shim; ownership, Stop and
-  every refusal apply to it. The scheduler starts it as a child process.
-- **The desktop app is a client and an installer**, never an engine (§2.5).
-
-**Browser operations are independent of the site's framework.** Product knowledge lives as data in
-the project under test (`g9.project.json`, the FlowSpec library under its `flowsDir`, and since 3.7.0 the
-device apps under `devices`); the runner has one generic device driver (`runner/drivers/device.mjs`, adb)
-for any app that speaks the QA bridge protocol (docs/DEVICE_BRIDGE.md). None of that puts
-framework-specific behaviour into the browser tools, and no app is named in this repository. Keep this repo separate from projects under test.
-
----
-
-## 2. Why this architecture (the decisions that shape everything)
-
-v2 was designed around twelve decisions (D1–D12, §2.0), taken with the owner on 2026-09-21 before any
-v2 code was written. ARCHITECTURE_V2 §0 records where the build deviated and three decisions taken
-during the build (D-a, D-b, D-c, see §4.8 and §4.10). The reasoning below is the part that constrains
-later choices.
-
-### 2.0 The twelve decisions (D1–D12)
-
-These are settled. Do not reopen one silently: if one turns out to be impossible, stop and say so
-rather than choosing another path.
-
-| # | Decision | Why (short) |
-|---|---|---|
-| D1 | **No Chromium fork.** The execution engine is stock Chrome, Edge or Chrome for Testing, launched and driven by G9BrowserAgent over CDP. | Everything needed is reachable through launch switches, profile preferences, policies and full CDP. A fork costs a permanent build/rebase/sign/distribute cycle (Chrome ships a major every two weeks since 153) and its results are not results on the customer's browser. A two-week fork spike (§8.4) would measure that cost; it was not run. |
-| D2 | **Two engines, one tool layer.** Engine 1 = the extension in the QA's own browser (authoring, exploration, attended runs). Engine 2 = a browser process the daemon launches (unattended runs, parallel agents, long flows). Both run the same tool modules and the same FlowSpec. | The tool modules were already pure CDP (`interact`, `snapshot`, `record`, `replay`, `capture`, `navigate`, `qa`, `issues` contained no `chrome.*` call). Only the transport and a few platform calls differ (§4.6). |
-| D3 | **Engine 2 is unaffected by the desktop.** Default: `--headless=new`, no platform window at all. Optional: headed on a dedicated VM or session for stealth-critical scenarios. | Chromium stops rendering and silently drops CDP input for hidden, minimized, occluded, locked-screen or other-virtual-desktop windows (§2.8.1). Headless has no window, so none of those states exist. |
-| D4 | **Electron is the shell, never the engine.** The desktop app (UI, daemon, installer, updater) is Electron. Pages under test never load inside Electron's Chromium. | Third-party components fingerprint the browser identity; Electron is not Chrome. The shell only launches and watches real browsers (§2.5). |
-| D5 | **One daemon, many agents.** A local daemon (`g9d`) owns every engine, context and tab. Each AI agent connects through a thin MCP stdio shim. Any number of agents; each tab has exactly one owner at a time. | v1's one-bridge limit and the runner's "port rule" go away. CDP is multi-client since Chrome 63. |
-| D6 | **Extension: no modes, attach = full access.** Workspace / Pinned / Follow / Multi and the workspace allowlist are removed. Attach (manual or automatic) gives every tab, every title/URL, every cookie. | Owner decision. The deployment is local and trusted; the modes were a product safety boundary, not a technical one. |
-| D7 | **Local trust model, fully.** No token, no origin games beyond binding to 127.0.0.1, no cookie scoping, no title withholding. The Stop button and the activity log stay as operational features. | Owner decision. Binding to loopback costs nothing and prevents an accidental LAN exposure (§5 records the one addition: web origins are refused). |
-| D8 | **Human input engine, shared.** Every pointer, wheel and keyboard action in both engines goes through `extension/humanize/`, which plans human-like paths and timings and dispatches trusted CDP input. A seeded PRNG makes each run reproducible. | The owner requires human-indistinguishable behaviour, including for third-party components that detect bots. The model and its defaults are [docs/HUMANIZE.md](docs/HUMANIZE.md). |
-| D9 | **The cursor is rendered in the evidence, never in the DOM.** The pointer position is a timestamped track stored beside screencast frames; the watch window and the exporter draw it. | A DOM overlay is visible to the page and to MutationObservers. A track is invisible to the page and shows a moving cursor in every video and screenshot. |
-| D10 | **Stealth is a per-profile level, not a global mode.** `off` / `human` / `stealth`. `stealth` changes which CDP domains may be enabled and where scripts may live (§4.8). | Console capture and some conveniences are incompatible with undetectability; the trade-off must be explicit per run ([docs/STEALTH.md](docs/STEALTH.md)). |
-| D11 | **Zero dependencies stay in the core.** `extension/`, `engine/`, `daemon/`, `mcp/`, `runner/` have no npm dependencies. Only `desktop/` (Electron, electron-builder, electron-updater) has them. | The core is what has the browser access; the shell is replaceable. |
-| D12 | **Every change bumps the version and lands in this file's change log.** One version string for the whole product (extension, daemon, desktop, shim). | Version skew has already bitten this project (v1.7.13). The rule as practised is in [Rules for changing this codebase](#rules-for-changing-this-codebase). |
-
-### 2.1 What v1 was, and what it could not do
-
-v1 was an MV3 extension with the `debugger` permission plus a zero-dependency Node bridge: one
-bridge, one extension, one agent. The extension was chosen over WebDriver/Playwright/Puppeteer
-because `chrome.debugger` reaches the person's **default** profile with no remote-debugging switch —
-Chrome 136+ ignores `--remote-debugging-port/-pipe` on the default user-data-dir, and a throwaway
-`--user-data-dir` has none of the person's logins. That reason still holds and is why Engine 1 exists.
-
-What v1 could not do, and no extension can (§2.8.1, §2.8.2; Chromium sources in §2.8.6):
-
-- **Input to a page that is not visible.** A background tab is always hidden; a minimized window is
-  hidden; a covered window, a locked session or another virtual desktop is "occluded". Hidden or
-  occluded pages stop rendering and pointer input does not reach them. `--disable-backgrounding-occluded-windows`
-  and `--disable-features=CalculateNativeWinOcclusion` (policy `WindowOcclusionEnabled=0`) fix
-  occluded, never minimized — and an extension cannot set switches at all.
-- **The Browser domain, launch switches, relaunching, or avoiding the debugger infobar** (only a
-  policy install or `--silent-debugger-extension-api` removes it).
-- **More than one client.** One bridge per extension meant a second agent, a second editor window or
-  the runner fought over one port and one browser (v1's "port rule").
-
-### 2.2 Two engines, one tool layer (D2, D3)
-
-Engine 2 is a real browser process the daemon launches, headless (`--headless=new`: the full browser,
-no platform window, so none of the hidden states exist). Engine 1 stays for authoring. The tool
-modules were already pure CDP, so the only thing that differs between engines is the platform seam
-(§4.6), not the tools. A tab moves from Engine 1 to Engine 2 with `browser_tabs action:"handoff"`
-(cookies and storage travel, the page reloads; §6 daemon/handoff.js).
-
-### 2.3 Why no Chromium fork (D1)
-
-Everything v2 needs is reachable through launch switches, profile preferences, policies and full CDP
-over the pipe. A fork is a permanent build/rebase/sign/distribute cycle — Chrome ships a major every
-two weeks since 153 — and a result on a fork is not a result on the customer's browser. The one thing
-the original design forbade that stealth turned out to need (the `AutomationControlled` switch) was solved by a
-decision taken during the build (D-a, §4.8, because the owner requires stealth runs to be
-undetectable), not by a fork. §8.4 describes a two-week fork spike if the owner wants the
-cost measured; it was not run.
-
-### 2.4 Why the extension stays (Engine 1)
-
-- It is the only way to act in the person's own signed-in browser: Chrome 136+ refuses remote
-  debugging on the default user-data-dir, and App-Bound Encryption (Chrome 127+) makes a person's
-  cookies undecryptable by any other binary or copied profile. Engine 2 therefore never reuses a
-  person's profile; it has its own (`G9_HOME/profiles/<name>`), warmed once by a person (`warm`).
-- Authoring happens where the person works: recording, exploring, filing issues from what is on screen.
-- It carries its costs knowingly: the debugger infobar (measured 2026-09-22 on headless Edge
-  153.0.4234.32: the viewport is 760/761 px instead of 808 px, and every cross-document load in the
-  browser — including tabs G9BrowserAgent never attached — sees two `resize` events 148–301 ms in), refused input
-  to hidden tabs (§4.3a), and the MV3 worker lifetime (§4.1). For stealth, Engine 1 applies the input
-  rules only (docs/STEALTH.md, "Engine 1 (the extension) and stealth").
-
-### 2.5 Why Electron is the shell only (D4)
-
-Pages under test never load inside Electron's Chromium. Electron is not Chrome: its identity and
-fingerprint differ from the customer's browser and its Chromium lags. WebView2 was ruled out as an
-engine too (§2.8.4: needs an HWND and a UI thread, no headless mode, pauses rendering when not
-visible, does not run in non-interactive sessions, cannot use the person's Edge profile). So Electron
-hosts only G9BrowserAgent's own screens, served from the private `g9app://app/` scheme: tray, Watch (the daemon's
-JPEG frames on a `<canvas>`, the cursor drawn from the pointer track), Runs, Approvals, Engines,
-Agents, Schedule, Settings, Setup. It also packages the product: `G9BrowserAgent.exe` run with
-`ELECTRON_RUN_AS_NODE=1` executes the daemon, the shim and the runner, so a QA machine needs no Node.
-
-### 2.6 One daemon, many agents (D5), no modes (D6), local trust (D7)
-
-The daemon owns every engine and decides per **tab**, not per socket, who may act: the first mutating
-call claims a tab, reads are never refused, mutating calls on one tab are serialized (§4.10). The four
-v1 control modes, the workspace allowlist, cookie scoping and title withholding are removed by owner
-decision: attach means full access, because the deployment is local and trusted (§5).
-
-### 2.7 Facts the design rests on — and what v2 measured
-
-The verified facts of §2.8 (sources in §2.8.6) stand. v2 added these measurements, all
-on the owner's workstation on 2026-09-21/22 (Windows 11 Pro 10.0.26200, Edge 153.0.4234.32, Chrome
-153.0.8010.50–.53, CfT 153.0.8010.52), each now encoded in code with its reason:
-
-| Fact (measured) | Where it is handled |
-|---|---|
-| `--remote-debugging-pipe` itself makes `navigator.webdriver === true`, headless and headed; only `--disable-blink-features=AutomationControlled` clears it (`Emulation.setAutomationOverride` does not) | D-a, `engine/stealth.js`, `engine/launch.js` |
-| Headless reports an 800×600 screen inside a 1920×1080 window, and a screen with no work area (`availHeight === height`) | `--screen-info={W×H workAreaBottom=48}` + a maximized-size window, `launch.js headlessGeometry` |
-| Edge signs every NEW user-data-dir into the Windows account and turns sync on | `msImplicitSignin` disabled + `--disable-sync` on every launch; `profile.signInState` checked before launch (§9 v2.0.0 entry) |
-| Under browser-level auto-attach with `waitForDebuggerOnStart:false`, a `window.open()` popup is held until someone resumes it, and its opener wedges | every target held and resumed (§4.11) |
-| CfT 153.0.8010.52 renders at 10 fps (rAF every 100.5 ms) where Chrome/Edge run at 10.5 ms — re-confirmed 2026-09-23 with the firewall prompt answered (100.5 ms in 8/8 launches without the switch) | `--disable-frame-rate-limit` for CfT only (`launch.js KIND_SWITCHES`); 17.4 ms in 12/12 launches with it |
-| `--disable-component-update` removes the Widevine CDM from Edge and Chrome | switch omitted at stealth and for `warm` |
-| Mouse events to a hidden page are not delivered (often not even answered within 5 s); key events DO reach a hidden page's focused field (10/10) | input to hidden pages refused before dispatch (§4.3a) |
-| `--start-minimized` is not honoured by Edge/Chrome 153 (window state stays `normal`) | the matrix minimizes with `SW_SHOWMINNOACTIVE` |
-| A headed window parked at −32000,−32000 is occluded (hidden) unless `CalculateNativeWinOcclusion` is disabled; Engine 2 always disables it | `launch.js DISABLED_FEATURES` |
-| `Page.createIsolatedWorld` works with Runtime disabled and is idempotent per frame; `Runtime.addBinding` by `executionContextName` installs only while Runtime is enabled (by context id it works without) | `lib/world.js`, `tools/record.js` |
-| Headless Edge does not push `Target.targetInfoChanged` for `<title>` changes | `platform-cdp` re-reads url/title on `tabs.get`/`query` |
-| `Target.createTarget({newWindow:false})` is refused for the first page of a fresh browser context | `platform-cdp createTab` (F1) |
-| Headless Edge opens `edge://downloads-hub/` after a download unless `browser.show_hub_popup_on_download_start` is false (8/8 A/B runs) | profile preference set by `manager.js` |
-| A locale override per tab changes `Intl` only; `navigator.languages` and `Accept-Language` come from the profile's `intl.accept_languages`, and a UA-override approach left dedicated workers on the old language | launch locale written into the profile; a context locale in another language refused at stealth |
-
-### 2.8 Verified facts the design rests on (checked 2026-09-21)
-
-Each claim below was checked against Chromium source, Chrome/Microsoft/Electron documentation or a real
-GitHub issue on 2026-09-21, before v2 was built; the sources are in §2.8.6. Do not re-research them. If
-a browser update contradicts one, record the new evidence here and in §9.
-
-#### 2.8.1 Why the extension fails when the tab is not visible (Chromium behaviour, Windows)
-
-- Chromium's occlusion tracker (`ui/aura/native_window_occlusion_tracker_win.cc`) marks a window **HIDDEN** when minimized (`IsIconic`) and **OCCLUDED** when fully covered, on another virtual desktop, when the session is locked (`WTS_SESSION_LOCK`) or when the display is off. Occluded/hidden → `WebContents` hidden → the renderer stops producing frames, rAF pauses, JS is throttled. Minimize also goes through `DesktopWindowTreeHostWin::HandleWindowMinimizedOrRestored → window()->Hide()`, independently of the tracker.
-- A non-active tab in a window is always hidden.
-- In that state `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` **resolve normally and deliver nothing**. Reproduced by this project (the v1.4.0 change-log entry) and independently (OpenCLI #2520). Reads, `Runtime.evaluate` and `Page.captureScreenshot` keep working. (v2 measured the finer detail: key events do reach a hidden page's focused field — §2.7.)
-- `--disable-backgrounding-occluded-windows` rewrites OCCLUDED → VISIBLE (covers "covered" and "locked"), **not** HIDDEN (minimized). `--disable-features=CalculateNativeWinOcclusion` turns the tracker off entirely (covered, locked, other-desktop all become visible); minimized still hides. The policy `WindowOcclusionEnabled=false` does the same as the feature flag without touching the shortcut.
-- `--headless=new` (Chrome 112+; the only headless since 132, old headless is the separate `chrome-headless-shell`) is the full browser that "creates but doesn't display any platform windows"; `native_window_occlusion_enabled_` is false under `--headless`, and headless HWNDs never get native focus. Extensions load in it.
-- Playwright and Puppeteer both pass `--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`. Playwright also enables `Emulation.setFocusEmulationEnabled` on every main frame; Puppeteer does not by default.
-- A tab with a `chrome.debugger` client attached is `kProtected` from Memory Saver discarding (`discard_eligibility_policy.cc`).
-- Chrome 136+ ignores `--remote-debugging-port/-pipe` on the **default** user data dir; both work with a non-default `--user-data-dir`. Chrome for Testing is exempt.
-- Chrome 127+ App-Bound Encryption: cookies in a Chrome profile cannot be decrypted by another binary or a copied profile. Reusing a person's Chrome profile from Engine 2 is impossible by design and is not attempted.
-
-#### 2.8.2 What a Manifest V3 extension can never do
-
-- Set launch switches, relaunch the browser, or run after it exits (`runtime.restart()` is ChromeOS kiosk only).
-- Use the CDP `Browser` domain (untrusted client), or attach to `chrome://`, the Web Store, other extensions' pages or DevTools.
-- Avoid the "is debugging this browser" infobar, except when installed by policy (`ExtensionInstallForcelist`) or when the browser runs with `--silent-debugger-extension-api`. DevTools and `chrome.debugger` coexist since Chrome 63.
-- Move the real OS cursor or read the desktop. Native Messaging can launch a local exe that can, but such input takes over the person's mouse and never reaches a locked session (secure desktop).
-- Stop a window from being hidden when the person minimizes it or switches tabs.
-
-What it can do, and v2 uses: attach to every tab, `chrome.windows.create({tabId})` to pop a tab into its own window **without reloading it**, `chrome.cookies.getAll` (HttpOnly included), `chrome.downloads` (needs the permission), `chrome.runtime.reload()` to reload an unpacked extension after its folder was updated, and `Runtime.addBinding` scoped to an isolated world.
-
-#### 2.8.3 CDP input is real input
-
-`Input.dispatch*` in `content/browser/devtools/protocol/input_handler.cc` builds a `WebMouseEvent`, hit-tests and forwards it through `RenderWidgetHostImpl::ForwardMouseEvent`. Events are `isTrusted === true`, pointer type `mouse`, delivered on the same rAF-aligned queue as real mouse input. Nothing touches the OS cursor. What differs from a person is only the trajectory and the timing, which `extension/humanize/` supplies.
-
-#### 2.8.4 Embedding options, and why they are not the engine
-
-- **WebView2** (under .NET MAUI BlazorWebView): full CDP and Playwright support, but it needs an HWND and a UI thread, has no headless mode, pauses rendering when `IsVisible=false`, does not run in non-interactive sessions, cannot use the person's Edge profile, and is not Edge's identity. Strictly worse than launching Edge itself.
-- **Electron**: `offscreen: true` rendering, `webContents.debugger` (full CDP), `sendInputEvent` (documented as requiring a focused window). Fine as a shell; wrong as an engine (identity, version lag).
-- **CefSharp.OffScreen**: the .NET way to own an engine with no window; off-screen rendering has no accelerated compositing. Not needed.
-
-#### 2.8.5 Real OS input
-
-`SendInput` and libraries built on it (nut.js) require the target on the active input desktop; nothing reaches applications while the session is locked. Microsoft's guidance for UI test agents is an interactive session with autologon, screen lock disabled, and `tscon <id> /dest:console` when leaving RDP. Windows Sandbox (Windows 11 Pro+) or a Hyper-V VM gives a desktop that is independent of the host being locked. This matters only for the optional real-cursor "showroom" driver, which is not built (§8.4).
-
-#### 2.8.6 Sources
-
-Chromium behaviour
-- Occlusion tracking design: https://chromium.googlesource.com/chromium/src/+/main/docs/windows_native_window_occlusion_tracking.md
-- Tracker source (lock, display off, minimized, virtual desktops): https://chromium.googlesource.com/chromium/src/+/main/ui/aura/native_window_occlusion_tracker_win.cc
-- Minimize hides independently of the tracker: https://chromium.googlesource.com/chromium/src/+/main/ui/views/widget/desktop_aura/desktop_window_tree_host_win.cc
-- `--disable-backgrounding-occluded-windows` only maps OCCLUDED→VISIBLE: https://chromium.googlesource.com/chromium/src/+/main/content/browser/web_contents/web_contents_impl.cc and https://chromium.googlesource.com/chromium/src/+/main/content/public/common/content_switches.cc
-- Feature flag: https://chromium.googlesource.com/chromium/src/+/main/ui/base/ui_base_features.cc ; headless disables the tracker: https://chromium.googlesource.com/chromium/src/+/main/ui/aura/window_tree_host.cc
-- CDP input path: https://chromium.googlesource.com/chromium/src/+/main/content/browser/devtools/protocol/input_handler.cc
-- Discard protection with a debugger attached: https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc
-- Independent report of dropped input on hidden pages: https://github.com/jackwener/OpenCLI/issues/2520 ; hangs when minimized: https://github.com/puppeteer/puppeteer/issues/3156 , https://github.com/puppeteer/puppeteer/issues/4131
-- New headless: https://developer.chrome.com/docs/chromium/new-headless ; headless shell split: https://developer.chrome.com/blog/chrome-headless-shell
-- Chrome 136 remote debugging rule: https://developer.chrome.com/blog/remote-debugging-port
-- App-Bound Encryption: https://security.googleblog.com/2024/07/improving-security-of-chrome-cookies-on.html
-- Release cycle (two-week milestones since 153): https://chromium.googlesource.com/chromium/src/+/main/docs/process/release_cycle.md
-- Windows build requirements: https://chromium.googlesource.com/chromium/src/+/main/docs/windows_build_instructions.md
-- Chrome for Testing downloads: https://googlechromelabs.github.io/chrome-for-testing/ (JSON: `known-good-versions-with-downloads.json`)
-
-Playwright / Puppeteer
-- Launch switches: https://github.com/microsoft/playwright/blob/main/packages/playwright-core/src/server/chromium/chromiumSwitches.ts , https://github.com/puppeteer/puppeteer/blob/main/packages/puppeteer-core/src/node/ChromeLauncher.ts
-- Focus emulation default: https://github.com/microsoft/playwright/blob/main/packages/playwright-core/src/server/chromium/crPage.ts
-- `isTrusted` test: https://github.com/microsoft/playwright/blob/main/tests/page/page-mouse.spec.ts
-
-Extension APIs and policies
-- `chrome.debugger` (domains, restrictions, policies): https://developer.chrome.com/docs/extensions/reference/api/debugger ; attach rules in source: https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/extensions/api/debugger/debugger_api.cc
-- Service-worker lifetime: https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle
-- Native messaging: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
-- `chrome.windows`: https://developer.chrome.com/docs/extensions/reference/api/windows ; `chrome.tabCapture`: https://developer.chrome.com/docs/extensions/reference/api/tabCapture
-- Policy definitions (WindowOcclusionEnabled, IntensiveWakeUpThrottlingEnabled, BackgroundTabFreezingEnabled, HighEfficiencyModeEnabled, TabDiscardingExceptions, DeveloperToolsAvailability, ExtensionInstallForcelist): https://source.chromium.org/chromium/chromium/src/+/main:components/policy/resources/templates/policy_definitions/
-- Timer throttling: https://developer.chrome.com/blog/timer-throttling-in-chrome-88 ; page lifecycle: https://developer.chrome.com/docs/web-platform/page-lifecycle-api
-
-Embedding
-- WebView2 CDP: https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/chromium-devtools-protocol ; browser arguments: https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.additionalbrowserarguments ; visibility: https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2controller.isvisible ; user data folder: https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder ; Playwright: https://playwright.dev/docs/webview2 ; headless request: https://github.com/MicrosoftEdge/WebView2Feedback/issues/1927 ; non-interactive: https://github.com/MicrosoftEdge/WebView2Feedback/issues/4259
-- Electron: https://www.electronjs.org/docs/latest/tutorial/offscreen-rendering , https://www.electronjs.org/docs/latest/api/debugger , https://www.electronjs.org/docs/latest/api/web-contents , https://www.electronjs.org/docs/latest/tutorial/electron-timelines
-- CefSharp: https://github.com/cefsharp/CefSharp/blob/master/CefSharp/IBrowserHost.cs , https://chromiumembedded.github.io/cef/general_usage
-
-Human input and OS input
-- ghost-cursor (Bézier + Fitts + overshoot over `Input.dispatchMouseEvent`): https://github.com/Xetera/ghost-cursor ; WindMouse: https://ben.land/post/2021/04/25/windmouse-human-mouse-movement/
-- `SendInput`: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput ; desktops/input desktop: https://learn.microsoft.com/en-us/windows/win32/winstation/desktops
-- UI test agents (autologon, `tscon`): https://learn.microsoft.com/en-us/azure/devops/pipelines/test/ui-testing-considerations
-- Windows Sandbox: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/
-
-### 2.9 Standing rules (R1–R9)
-
-The rules v2 was built under. The code cites them by number; §4 explains the constraints behind R2
-and R4, and [Rules for changing this codebase](#rules-for-changing-this-codebase) is how R7 is practised.
-
-- **R1. Read before you write.** §§1–5 and §8 of this file first. Do not start with a rewrite; every change keeps the product working at its end.
-- **R2. No `chrome.*`, `browser.*`, `globalThis.chrome` or `node:` imports anywhere under `extension/tools/` or `extension/humanize/`.** Everything platform-specific goes through `extension/lib/platform.js` (§4.6). A source check in `setup/unit/seam.test.mjs` fails on a violation.
-- **R3. Shared code is imported from its home, not copied.** The daemon imports `extension/tools/*.js` directly. `extension/lib/platform.js` selects the implementation at module load with plain static imports of both (both are browser-safe); the daemon calls `setTransport()` on the CDP implementation before any tool runs. No top-level `await` in any module under `extension/` (service workers forbid it).
-- **R4. Never enable `Runtime` at the `stealth` level; never add a binding to the main world at any level; never put the cursor or any helper element in the page DOM** (§4.7, §4.8).
-- **R5. No fork, no Electron engine, no `tabCapture` keep-alive as a foundation, no modes, no allowlists.** The `tabCapture` and virtual-desktop ideas are spikes only (§8.4).
-- **R6. A dispatched action is not a delivered action.** Keep the input witness (EXT-01, §4.3a); never auto-retry a state-changing action whose outcome is unknown.
-- **R7. Every change** bumps the version, adds a change-log entry here and updates the affected sections, and runs the checks the change needs (§7.0).
-- **R8. Do not claim a capability the tests did not exercise.** Background-state behaviour in particular is reported from the measured matrix (§8.2), never inferred.
-- **R9. Numbers are defaults, not laws.** Every humanize timing and threshold lives in the profiles (`extension/humanize/profiles.js`, a calibrated profile per team), not in the planners' code.
-
----
-
-## 3. Repo layout
-
-```
-G9BrowserAgent/
-├── package.json                  the ONE version (3.5.0) for the whole product; no dependencies; node >=22
-├── extension/                    Engine 1 (MV3), and the HOME of the shared tool code
-│   ├── manifest.json             3.5.0; minimum_chrome_version 125; permissions in §5
-│   ├── sw.js                     service worker: lifecycle, transport to g9d, panel commands; calls tools/index.js
-│   ├── lib/
-│   │   ├── platform.js           THE SEAM: exports platform-extension or platform-cdp (rule R2)
-│   │   ├── platform-extension.js chrome.* implementation (debugger, tabs, cookies, storage, IndexedDB blobs, image, downloads)
-│   │   ├── platform-cdp.js       the same surface over CDP pipes to launched browsers (browser-safe, no node:)
-│   │   ├── cdp.js                the CDP choke point: send/evaluate/ensureDomain, halt check, timeouts, stealth domains
-│   │   ├── state.js              platform.storage-backed state, serialize() chain, activity log
-│   │   ├── store.js              recordings + issues (storage.local) and attachment bytes (platform.blobs)
-│   │   ├── refs.js               element refs (eN → backendNodeId, child sessionId)
-│   │   ├── frames.js             cross-origin child sessions (flat auto-attach, recursive)
-│   │   ├── world.js              G9BrowserAgent's isolated world 'g9' — every internal evaluation runs here
-│   │   ├── pointer.js            per-tab pointer position + cursor track (never drawn in the page)
-│   │   ├── screencast.js         one Page.startScreencast per tab, shared by video and live watch
-│   │   ├── humanize.js           the dispatcher: humanize plans → Input.dispatch*, levelFor, hidden checks
-│   │   ├── locators.js           multi-locator element identity (recorder core, §8b)
-│   │   ├── signature.js          journey signature, known world, surprise detector (§8c)
-│   │   ├── flowspec.js           canonical, Git-diffable FlowSpec
-│   │   ├── approved.js           (3.2) what a person approved, as a sidecar beside the flow (known world, baselines)
-│   │   ├── flowsync.js           (3.2) a FlowSpec into a store with its sidecar (Pull, import_spec, the runner)
-│   │   ├── visual.js             fingerprint + structure map + diff image (through platform.image)
-│   │   ├── sites.js              (v3) pure URL helpers: siteOf (origin), parseDomain, hostMatches, displayUrl
-│   │   ├── leave.js              (3.5) "leave without asking": a tab armed to accept its own beforeunload prompt
-│   │   └── transport.js          WebSocket client to g9d (extension only)
-│   ├── humanize/                 PURE human-input library (no I/O, no timers, seeded): prng, profiles, profile,
-│   │                             plan, mouse, wheel, keys, calibrate, index
-│   ├── tools/                    21 modules behind the 15 tools; NO chrome.* / node: (rule R2)
-│   │   ├── index.js              TOOLS table + runTool pipeline + status() — shared by both engines
-│   │   ├── events.js             CDP event fan-out (console, network, recorder, dialogs, frames)
-│   │   ├── tabs.js               target resolution, listTabs, attach, popout, handoffExport, ensureFront
-│   │   ├── snapshot.js  interact.js  inspect.js  observe.js  navigate.js  capture.js  diagnose.js
-│   │   ├── emulate.js   record.js    replay.js   qa.js       netpin.js   netrules.js  downloads.js
-│   │   ├── issues.js
-│   │   ├── jobs.js  fetch.js  batch.js   (3.4) evaluate jobs, fetch as the page, step batches
-│   │   └── target.js  setvalue.js         (3.5) interaction targets by role/name/selector; set_value and drag to a position
-│   └── panel/                    side panel (v3): Session (daemon, agents + their tabs, current tab and capture,
-│                                 auto-attach, keep working elsewhere, input level, Stop, activity), Automation
-│                                 (site → suite → flow), Issues (site → status), About; welcome.html/.js;
-│                                 (3.2) watch.html/.js + track.js (the live view), report.js (history report)
-├── engine/                       Engine 2 (Node): find.js, cft.js, launch.js, pipe-cdp.js, profile.js,
-│                                 stealth.js, firewall.js, manager.js (EngineManager, owned by the daemon), versions.json,
-│                                 README.md
-├── daemon/                       g9d: g9d.mjs (CLI), daemon.js (composition), ws-server.js, registry.js,
-│                                 router.js, handoff.js, storage.js, evidence.js, scheduler.js, settings.js,
-│                                 paths.js, home-lock.js, project.js, flows.js, extension-update.js,
-│                                 calls.js (3.5: the call log — call ids, opId, pending answers, late outcomes),
-│                                 hostwatch.js (3.8.7: memory of the local servers under test and of the daemon),
-│                                 survivors.js (3.10: the launched engines and tabs a restart would take)
-├── mcp/                          shim.mjs (what an AI client launches), mcp.js (stdio MCP), tools.js (schemas + INSTRUCTIONS);
-│                                 (3.2) link.mjs (the daemon link), server.mjs (tools + resources on a link),
-│                                 http.mjs (MCP over HTTP, bearer token: agents on other machines)
-├── docker/                       (3.2) the browser node image: Dockerfile, compose.yaml (two nodes), root/ (s6
-│                                 services svc-g9d + svc-g9mcp, the desktop autostart, the health check), README.md
-├── lib/                          version.mjs (reads package.json), ws-client.mjs, ws-codec.mjs (RFC 6455, shared),
-│                                 devices.mjs (3.7: g9.project.json "devices" → device platform profiles)
-├── runner/                       g9.mjs (run · list · calibrate · approve · spec · ab · harvest; exit 0–5), mcp-client.mjs,
-│                                 report.mjs, drivers/device.mjs (any app's QA bridge over adb), README.md
-├── bridge/src/server.js          v1 entry point kept as a 9-line forwarder to mcp/shim.mjs (v1 MCP configs)
-├── desktop/                      Electron shell (the ONLY npm dependencies): main.mjs, preload.cjs, lib/, renderer/,
-│                                 test/, build/, scripts/, electron-builder.yml, dist/ (built installer)
-├── docs/                         ARCHITECTURE_V2.md, DAEMON_PROTOCOL.md, STEALTH.md, HUMANIZE.md, INSTALL.md (operators)
-├── setup/
-│   ├── check.mjs + check-plan.mjs (3.0.1) only the checks a change reaches, several at a time (§7.0)
-│   ├── doclinks.mjs              (3.0.1) relative links and anchors in the Markdown files
-│   ├── unittest.mjs + unit/      15 unit suites (§7), one child process each
-│   ├── selftest.mjs              real daemon + two real shims + a fake extension, no browser
-│   ├── extensiontest.mjs         extension modules through the real seam over a chrome stub
-│   ├── engine2-livetest.mjs      Engine 2 through the product path, real headless Edge
-│   ├── isolated-livetest.mjs     Engine 1: private daemon + temp profile + extension copy; runs livetest.mjs
-│   ├── livetest.mjs              the Engine 1 live checks (an MCP client)
-│   ├── panel-render.mjs          (v3) the side panel over a stubbed chrome, rendered to PNGs by headless Edge (a dev harness)
-│   ├── stealthtest.mjs           stealth self-test / pre-suite gate (+ stealth-pages.json, fixtures/stealth-local.html)
-│   ├── matrix.mjs  bench.mjs  endurance.mjs   P8 background-state matrix, parallelism, endurance
-│   ├── serve.mjs  testpage.html  crossframe.html  fixtures/
-│   ├── install.ps1               install from a clone: Node 22 check, unit/self/extension tests, MCP config → mcp/shim.mjs
-│   ├── make-icons.mjs            (3.5) extension/panel/icon16/32/48/128.png from desktop/lib/icon.mjs (the one design)
-│   └── mcp.example.json          committed template (mcp.json is generated, gitignored)
-├── scripts/                      standalone MCP automations and their README
-├── g9.project.example.json       project adapter template
-├── README.md  AIGuide.md
-```
-
-`G9_HOME` (default `%LOCALAPPDATA%\G9BrowserAgent`, else `~/.g9browseragent`) holds `daemon.json`, `daemon.lock`, `settings.json`,
-`engine-versions.log`, `engines/cft-<version>/`, `engines/log/`, `engines/firewall-seen.json`, `profiles/<name>/`, `store/`,
-`runs/<runId>/`, `downloads/<contextId>/`, `extension/` (the desktop-managed unpacked copy) and `logs/`
-(ARCHITECTURE_V2 §9).
-
-**Where does new code go?** Browser capability → `extension/tools/` (and nothing platform-specific —
-extend `platform.*` instead). Schema/description → `mcp/tools.js`. Routing, ownership, evidence,
-scheduling → `daemon/`. Launching and profiles → `engine/`. Human motion → `extension/humanize/`
-(pure) and `extension/lib/humanize.js` (dispatch). The daemon stays "deliberately dumb" about pages:
-it never clicks or reads a page itself.
-
----
-
-## 4. The constraints that shaped the code
-
-Every non-obvious decision traces back to one of these. Do not "simplify" past them.
-
-### 4.1 The MV3 service worker can be suspended (Engine 1)
-
-**Consequence:** no module-level variable in the extension is a source of truth.
-
-- Transient state (refs, capture buffers, pointer position, per-tab tool state) lives in
-  `platform.storage.session` (`chrome.storage.session` in the extension: cleared when the browser
-  closes). Settings, recordings and issues use `storage.local`; attachment bytes and video frames use
-  `platform.blobs` (IndexedDB `g9-attachments`). In the daemon the same calls go to a file-backed
-  `storage.local`, an in-memory `storage.session` and file blobs (`daemon/storage.js`).
-- `transport.js` pings every **20 s**; an active WebSocket keeps the worker alive while messages flow.
-  A 30 s `chrome.alarms` heartbeat revives a worker after an offline period.
-- Every listener that must be able to wake the worker is registered synchronously at top level
-  (`sw.js`, and the `chrome.downloads` listeners in `platform-extension.js`).
-- State mutations go through one promise chain, `state.js serialize()`; `observe.js`, `store.js` and
-  `downloads.js` use it too. A function inside `serialize()` must never call another serialized
-  function, or it deadlocks (v1.0.5, v1.0.7). (3.4) No step holds the chain longer than
-  `WRITE_STEP_MS` (5 s): past it the next write runs while the slow one finishes on its own (its caller
-  still gets the real outcome). A stalled storage call used to stop every later write and every reply
-  waiting on one — a browser node's extension answered nothing until its container restarted. The
-  activity line of a tool call is written after its reply, never before it.
-- **A restart must not cost agents their tabs (D-c).** The extension sends a random `instanceId`
-  (generated once, `storage.local`) and a `loadId` (`storage.session`: same across worker restarts, new
-  after an extension reload or browser restart) plus its open tabs in every hello. The daemon parks a
-  disconnected extension for `G9_ENGINE_RESUME_MS` (default 10 min) and gives the same engine id,
-  handles, claims and session names back (§4.10). It re-sends `watch` for watched tabs, because live
-  streams lived in the old worker. The pointer track (`pointer.js`) is worker memory and is lost on a
-  restart; the persisted position survives.
-
-### 4.2 Agents are bad at CSS selectors
-
-**Consequence:** the ref system in `lib/refs.js`.
-
-`browser_snapshot` walks the accessibility tree, assigns `e1`, `e2`… to interactive nodes, and stores
-`ref → {backendNodeId, sessionId?}` per tab. `resolveRef` rejects unknown refs and a URL change
-(hash ignored); navigation clears refs. A node inside a cross-origin frame carries its child
-`sessionId`, and `sessionForNode` looks it up from the table so no call site has to thread it.
-
-**A ref names one element for good (EXT-03, fixed 2026-09-22).** v1 renumbered from `e1` on every
-snapshot, so an old ref could silently resolve to another element of a newer snapshot, another agent's
-included. Now a snapshot continues the page's numbering (`e1…e30`, then `e31…`), numbers are never
-reused on a page, and the last `KEEP_GENERATIONS` (4) snapshots EACH caller took of a page stay
-resolvable (`MAX_GENERATIONS`, 16, caps the table across callers). A ref from an older snapshot of your
-own, from another page (numbering and history start over when the URL changes) or for a removed element
-is refused with "take a fresh snapshot". Retention is per caller because reads are never queued: a
-second agent snapshotting every 100 ms used to evict the working agent's refs mid-action (live round 4).
-Replay's reserved refs live apart (`withPrivateRefs`).
-
-**Refs are stable per element (3.4).** A snapshot hands an element the ref a kept snapshot of the page
-already gave it (`refs.js knownRefs`, keyed by frame session + backend node id); new elements get new
-numbers, and a number is still never reused for another element. So a ref lives as long as its element
-does (it used to retire after four snapshots of your own), and a `diff:true` snapshot can leave out
-everything unchanged: the agent's refs for those elements stay valid.
-
-### 4.3 Synthetic events fail on real applications — and machine-timed ones are a tell
-
-**Consequence:** all input is trusted CDP input (`Input.dispatchMouseEvent/KeyEvent`, `isTrusted ===
-true`, the browser's own hit test), at one of three input levels (`lib/humanize.js levelFor`):
-
-- `off` — v1's direct dispatch, event for event (one move, press, release; `scrollIntoView` first;
-  12 ms per typed character; a 12-move drag). Kept exactly so flows debugged against it behave the same.
-- `human` — curved, Fitts-timed paths from the pointer's last position to a sampled point inside the
-  element (never the exact centre), minimum-jerk timing, 8–16 ms sampling, hover dwell, a 60–140 ms
-  press hold, **pressure 0.5 while a button is down** (CDP's default 0 was a one-property tell in 50/50
-  runs), off-screen targets reached with **wheel notches**, per-key rhythm with the odd corrected typo
-  (never in password fields). Humanized pointer events go to the PAGE session in top-level
-  coordinates, even for a node in a cross-origin frame — the browser routes them, as it routes a real
-  mouse — so there is one pointer per tab. `off` keeps v1's routing through the frame's session.
-- `stealth` — `human` minus every shortcut a page can see: no `DOM.focus` (focus is earned by a
-  click), no programmatic scroll fallback (fail and say why), no `Input.insertText` unless
-  `fast:true`; `clear:true` uses only keys a person would press (select-all chord, Backspace, then End
-  and one Backspace per remaining character); `select` = a humanized click, Escape to close the native popup,
-  then keyboard selection.
-
-Kept from v1, and still load-bearing:
-
-- `checkObscured()` uses `elementsFromPoint` (plural, so `::after` shields are seen) and treats an
-  ancestor on top as an obstruction; `<label>` is the one exception. v2 first compares the point with
-  the element's own `getClientRects()`: an element that simply MOVED gets "no longer where G9BrowserAgent measured
-  it … nothing was pressed", not an overlay accusation (round-3 fix).
-- Typing defaults to per-character key events; `fast:true` uses `Input.insertText` (fine for
-  controlled inputs, wrong for masked/filtered fields — v1.0.15). `off`/`human` `clear:true` select
-  through the DOM, then delete with a real key, then **verify** the field is empty and throw if not.
-- Command chords use `rawKeyDown` without `text`; Shift alone gives `keyDown` with the shifted text.
-  Modifier keys carry `location` (1 left, 2 right).
-- Explicit `x`/`y` for a humanized pointer must be inside the viewport; outside it the call is refused
-  before anything is dispatched (scroll first, or act by ref).
-- `perform()` (the dispatcher) keeps an absolute schedule, but an interval that ends in a press,
-  release, key or wheel notch keeps at least **80 %** of its planned length, and overdue pointer moves
-  are merged instead. Without that, a slow transport (CfT: 35–54 ms per `mouseMoved`) collapsed 60–140
-  ms press holds to 1.9–8.1 ms (20/22 CfT runs, live round 2).
-- Scrolls return only once the page has stopped moving (a hover or click right after a scroll used to
-  aim at stale geometry), and a reach settles before aiming.
-
-### 4.3a A dispatched event is not a delivered event
-
-**Consequence:** the input witness in `tools/interact.js` (v1's EXT-01 defect is fixed; the v1
-`ReferenceError` account in §9 is history).
-
-- **Armed first, in G9BrowserAgent's world.** Before any input goes out, a trusted-events-only capture listener is
-  armed in the isolated world `g9` — ON the target element when there is one (`callInWorld`), so the
-  page can say *where* the event landed, else on the frame (and attached cross-origin frames, for keys).
-  If it cannot be armed, nothing is dispatched: "G9BrowserAgent does not act without a way to tell".
-- **Timed from the end of dispatch.** The page is armed with a 10-minute safety net; after dispatch
-  `settle()` re-times the verdict to `WITNESS_TIMEOUT_MS` (1.5 s) from that moment. v2.0's first
-  witness timed out from arming: an Engine 2 click whose dispatch took ~64 s on a throttled tab was
-  reported "not delivered" after 85 s although the page had it (live round 2, 3/3). If the safety net
-  does fire, the page answers `expired`, which reads as "cannot tell", never as "not delivered".
-- **Presses are witnessed by `pointerdown` OR `mousedown`**: a page that cancels `pointerdown` gets no
-  `mousedown` by the Pointer Events spec, and that delivered click used to be reported lost.
-- **An outcome outranks events:** typing verifies the field's value (`verify`).
-
-The delivery states, and how each reaches the agent:
-
-| State | Meaning | Returned or thrown |
-|---|---|---|
-| `delivered` | the target (or, untargeted, the frame) received a trusted event of the expected kind, or the outcome was verified | result `delivery:"delivered"` |
-| `indeterminate` | no verdict (the document was replaced mid-action — usually the action took effect; a lost handle; the safety net) | result `delivery:"indeterminate"` + `deliveryNote`; the action is NOT repeated |
-| `missed` | the event reached the page at ANOTHER element (`hit` names it, with coordinates) | thrown; never retried — whatever that element does may have happened |
-| `not-delivered` | nothing reached the page; or the tab is HIDDEN and nothing was sent | thrown |
-| `partial` | the tab became hidden part-way: `sent`/`of` input events went out, the page's measured scroll delta is reported, an accepted event may still land later; a click whose button went down is `partial`, one with no press is `not-delivered` ("a click NOT made") | thrown |
-
-`runTool` puts the state at the start of the error text — `[delivery: missed; hit <div#x>] …`,
-`[delivery: not-delivered; tab hidden] …`, `[delivery: partial; 3 of 12 input events sent; tab hidden] …`
-— because every relay keeps only the text; the daemon protocol also carries `delivery`, `hit`,
-`hidden` as fields (DAEMON_PROTOCOL §3/§4), and the shim's MCP error shows the tagged text.
-
-**Hidden pages.** Every input action first asks the page's `visibilityState` (one round trip, in G9BrowserAgent's
-world). A hidden page gets nothing: pointer and wheel input measurably does not arrive; key events
-would (10/10 hidden pages, live round 3), and refusing them is G9BrowserAgent's **policy** — nobody can see what
-they do, and a type's focus click would be lost. The message names the agent's own remedies:
-`browser_tabs action:"focus"`, `"popout"` (keep it un-minimized) or `"handoff"`. Reads keep working on
-hidden tabs; screenshots of a background or off-screen tab took 44–487 ms, but on a minimized window
-`Page.captureScreenshot` gave no answer within 5 s (matrix, live round 3). On a launched **headless** engine, a tab behind a page-opened tab is first
-brought to the front (`platform.tabs.ensureFront`); headed engines and the extension never rearrange
-windows, they report.
-
-### 4.4 Tool definitions are re-sent on every request
-
-**Consequence:** 15 grouped tools, not ~50 flat ones: `browser_status`, `browser_engine` (new in v2),
-`browser_tabs`, `browser_snapshot`, `browser_interact`, `browser_navigate`, `browser_inspect`,
-`browser_console`, `browser_network`, `browser_diagnose`, `browser_screenshot`, `browser_emulate`,
-`browser_dialog`, `browser_recording`, `browser_issue`. Each takes an `action`/`what` discriminator;
-new capabilities become actions, not tools. `setup/selftest.mjs` asserts 15 (`tools/list`, and through
-the v1 forwarder). Token counts depend on the schemas, model and client; no benchmark is maintained.
-3.4 kept the count at 15: snapshot options, `inspect find`, predicate/ref waits, evaluate jobs,
-`network fetch`, screenshot `savePath`, `tabs keep_awake` and `recording batch` are all arguments or
-actions of existing tools. Results are compact by default (`mcp/mcp.js`: JSON without indentation, a
-`tree`/`text` as a plain-text block of its own).
-
-### 4.5 The person must stay in charge: Stop, activity, ownership
-
-v2 removed the modes that v1 treated as a safety boundary (D6). What remains is operational, and it
-must work everywhere a capability can be reached:
-
-1. **Stop is checked at every layer that can act.** Global halt (the panel's Stop, reported by the
-   extension; or the desktop's Stop) and per-agent halts live in the daemon registry. The daemon
-   refuses every tool except `browser_status` while halted (including tools it answers itself, such as
-   `browser_engine`); a call waiting in a tab queue is checked again at its turn; the halt is mirrored
-   into the extension (`{type:'halt'}`) and into launched engines, so in-flight Engine 2 work stops at
-   its next CDP command. Inside each engine `runTool` checks it at the router (tab management is not
-   CDP) **and** `cdp.send()` checks it; the dispatcher checks it between steps, so humanized typing
-   stops mid-word (measured: 37–94 ms after Stop, live round 3).
-2. **Only a person resumes.** Admin ops (`resume`, `resumeAgent`) are UI-only; an agent gets "Admin
-   operations are for the G9BrowserAgent desktop app" — and since 2026-09-22 the `ui` role itself is only accepted
-   from a NATIVE connection (no Origin header), so a browser extension cannot say hello as the
-   desktop and rewrite the settings the desktop's updater reads. A Stop pressed while the extension
-   was disconnected is re-asserted after the welcome; the extension now also tries to connect at once
-   when the Stop could not be sent (instead of waiting out a backoff of up to 60 s), and the panel
-   says "Stopped in this browser. The G9BrowserAgent daemon is not connected; it will be told when it connects"
-   rather than "Agents stopped".
-   Stop blocks AGENTS, not the person: the side panel's own Stop-and-save, issue screenshot and tab
-   video keep working while Stop is on (`lib/cdp.js asPerson` — reads, captures and clean-up on that
-   tab only, never input and never a navigation), and the panel shows the recording that is still
-   running instead of calling the tab "another tab".
-3. **Activity is logged once per call.** Every call is recorded (tool, tab, ok, detail, duration,
-   caller); the daemon reports agent calls itself and drops the engines' `relayed:true` echoes, so the
-   desktop and the panel show each call once and the side panel's own actions still appear (F7).
-4. **Ownership.** A tab another connected agent owns is refused to your mutating calls with the owner's
-   name; `claim force:true` takes it over and is logged as `takeover`. `browser_engine stop` refuses an
-   extension engine (G9BrowserAgent never closes the person's browser) and a launched engine where another agent
-   owns a tab or that another client holds with `acquire`, unless `force`.
-
-Stop acts at guards and step boundaries; it cannot undo side effects. After Stop, G9BrowserAgent still ends and
-releases its own witness listener: `interact.js cleanupSend` sends that clean-up on the live session,
-bounded at 2 s, because taking G9BrowserAgent's listener away is not acting on the page; only if that fails does
-it stay armed until its 10-minute safety net (§8). The general rule from v1
-still applies: a check that lives at one layer only has a way around it.
-
-### 4.6 The platform seam (rule R2)
-
-Nothing under `extension/tools/`, `extension/humanize/` or the shared parts of `extension/lib/` may
-reference `chrome.`, `browser.`, `globalThis.chrome`, `indexedDB`, `OffscreenCanvas`,
-`createImageBitmap`, `FileReader`, or import `node:` modules. Everything platform-specific goes through
-`extension/lib/platform.js`, which statically imports BOTH implementations and exports one:
-`platform-extension.js` (chrome.*, IndexedDB, OffscreenCanvas) when `chrome.debugger` exists, else
-`platform-cdp.js`. Allowed exceptions: `platform-extension.js`, `sw.js`, `lib/transport.js`,
-`panel/**`. No top-level `await` anywhere under `extension/` (service workers forbid it), and
-`platform-extension.js` must evaluate cleanly where `chrome` does not exist (the daemon imports it).
-Page-side code inside strings passed to `evaluate`/`callOnNode`/`inWorld` is not a violation.
-`setup/unit/seam.test.mjs` enforces the rule with a tokenizer-based source scan plus a Node smoke
-test; extending `platform.*` means changing both implementations and ARCHITECTURE_V2 §3.
-
-### 4.7 Isolated worlds only (rule R4)
-
-Everything G9BrowserAgent evaluates for itself — the witness, the recorder and its binding, the locator engine,
-snapshot text extraction, `qa.js` reads, replay's element resolution, the navigation idle watcher,
-handoff storage reads, emulation reads — runs in the isolated world `g9` (`lib/world.js`), never in
-the page's main world. v1 left `__g9loc`, `__g9target`, `__g9rec` and the recorder binding on
-`window`, where any MutationObserver or bot detector could see them. Context ids restart per renderer
-process, so a cached id can point at a different context (even the main world) after a cross-process
-navigation: every evaluation carries a guard (`__g9world` token) instead of trusting the cache, with
-one transparent retry. `browser_console action:"evaluate"` is the one deliberate main-world call — the
-agent is asking about the page's own JavaScript. Measured after the whole live suites: no `__g9*` or
-binding names in the main world (Engine 1: 1233 own-property names unchanged after recording + replay;
-Engine 2: 0 names beyond a pristine window). The cursor is never drawn in the page either (D9).
-
-### 4.8 Stealth levels, and the Runtime rule
-
-A stealth level (`off` / `human` / `stealth`) is set per launched engine or browser context (D10); in
-the extension it is the panel's Input setting. `docs/STEALTH.md` is the owner's guide.
-
-- **Runtime is never enabled at `stealth`** (`cdp.js AUTO_ENABLE`, `engine/stealth.js
-  autoEnableDomains`), in page sessions and in child sessions. Enabling it makes the renderer serialise
-  console arguments, which a page can observe (a getter on a logged `Error` is read twice with Runtime
-  enabled — the probe the stealth self-test uses). Costs, stated in results: no page console capture
-  (`browser_console` says so; `Log` still gives browser-side entries), evaluation only through
-  isolated worlds, the recorder's binding added by context id.
-- **Decision D-a: the `AutomationControlled` switch at stealth only.** `launchArgsFor('stealth')`
-  = `['--disable-blink-features=AutomationControlled']`; `launchBrowser` refuses it in `extraArgs` at
-  `off`/`human` (those levels make no claim about the environment and say "navigator.webdriver is
-  true" in `launchWarnings`), and refuses `--enable-automation` always. Measured: webdriver `false` in
-  40/40 stealth runs (a native getter, not an own property) and `true` in 14/14 human controls (live
-  round 3).
-- **Environment at stealth** (Engine 2): headless screen with a work area; a warm persona profile
-  whose languages follow its locale; timezone/locale overrides applied to held targets before their
-  first script, including cross-site iframes and popups (§4.11); Widevine kept (no
-  `--disable-component-update`); a signed-in profile refused; a context locale in another language than
-  the profile refused; screenshots that would resize the viewport refused (a full page taller than the
-  viewport; elements are brought in with the wheel and clipped inside the viewport).
-- **Decision D-b: the stricter level wins.** The effective input level is the stricter of the
-  call's `humanize` (else the tab's default) and `platform.settings.stealthFor(tabId)`, order off <
-  human < stealth. In the extension `stealthFor` is `'stealth'` only when the panel says Stealth, else
-  `'off'` — so **only Stealth is a floor**: with the panel at Human or Direct an agent's
-  `humanize:"off"` gets direct input; with the panel at Stealth every action gets stealth input.
-  Results carry `humanize {level, profile, seed, raisedFrom?, stealthLevel?}` when a level was raised.
-- Consistency beats spoofing: G9BrowserAgent never overrides the UA, Client Hints, platform, plugins or WebGL.
-  What stays detectable (the HeadlessChrome UA, the Engine 1 infobar, …) is in §8.
-
-### 4.9 Humanize is pure and deterministic
-
-`extension/humanize/` decides WHAT a hand would do and WHEN, as a timed list of steps, from a seed:
-no I/O, no timers, no globals, no platform (R2 applies). `createRng` is mulberry32; every planner takes
-the RNG first. Every humanized result carries its `seed`; passing it back (`seed`, the runner's
-`--humanize-seed`) reproduces the identical plan FROM THE SAME POINTER POSITION and viewport — a
-plan's first step starts where the last action left the pointer on that tab, so a replay homes the
-pointer to a seed-derived point before step 1 and reports it as `pointerStart` (2026-09-22), and
-replay records `humanizeSeed`. Only
-`extension/lib/humanize.js` turns plans into `Input.dispatch*`, adding the three things a pure library
-cannot have: time (`performance.now()` against the plan's absolute `at`), Stop between steps, and the
-pointer track. So delivered timing is the plan plus transport latency, bounded by the 80 % rule
-(§4.3). Profile values live in `extension/humanize/profiles.js` (`off`, `human`, `stealth`), not in
-code paths; calibrated profiles are stored under `humanize:profile:<name>`. `setup/unit/humanize.test.mjs`
-checks determinism per seed, every distribution's bounds over 2000 random plans, no teleports, ≤ 1 px
-press/release drift and no typos in password fields.
-
-### 4.10 One daemon; handles and ownership are the daemon's
-
-- **Handles.** Tab ids an agent sees are daemon-wide integers. Engine 2 tabs are born with one
-  (`platform-cdp` `allocTabId` → registry). Engine 1 tabs are Chrome tab ids mapped `(engineId,
-  chromeTabId) ↔ handle`; the router rewrites every numeric `tabId`, `openerTabId` and `tabIds[]`, at
-  any depth, both ways (never inside data keys such as `value`, `har`, `spec`, `variables`). A handle of
-  another engine is refused before anything is sent.
-- **Resolution.** `args.tabId` → `args.session` → the caller's current tab → the default engine's
-  current tab. Every agent has its own current tab (set by open, attach, focus, handoff, session). A
-  default is never a tab another connected agent owns. Inside an engine, `tools/tabs.js resolveTarget`
-  follows ARCHITECTURE_V2 §4.1 and refuses rather than guesses.
-- **Ownership and queues.** First mutating call claims; reads (`isReadOnly`) are never refused and
-  never queued — and `browser_screenshot` is a read only for `area:"viewport"`: an element or
-  full-page capture scrolls or resizes the page, so it claims the tab and queues like any action
-  (2026-09-22). Mutating calls on one tab run one at a time in arrival order (`browser_dialog` is
-  exempt, it is how a queue stuck behind a dialog is freed); a disconnect releases claims; a dialog
-  fails every pending call on its tab at once, scoped to that tab. At a queued call's turn — and at
-  the moment it gets its maxParallel slot — liveness, the halt and ownership are checked again, so a
-  call queued behind a long one never runs for an agent that left or on a tab that changed hands.
-- **Parallelism.** `settings.maxParallel` (default 8) limits concurrent MUTATING Engine 2 calls; waits
-  (`navigate wait`, `wait_download`, `tabs wait`) hold no slot (a waiting agent used to block others:
-  7.6 s for a 67 ms click, live round 2).
-- **Identity across reconnects (D-c)**, as in §4.1. A hello that races the old socket supersedes it;
-  an extension closed as "superseded" does not reconnect by itself (two browsers sharing a copied
-  profile would otherwise displace each other in turn).
-- **(3.4) Agent identity across connections.** A stateless MCP client (a panel gate) may open a new
-  MCP session — a new agent-N — per request; its tabs stayed with the previous agent-N, refused as
-  "owned by agent-N" for 30 idle minutes. An agent hello may carry `client.identity`
-  (`mcp/http.mjs`: the X-G9-Agent header, else the MCP client's name; the stdio shim: `G9_AGENT_ID`
-  only, since two editors may share a client name): the new connection takes over the older
-  connection's claims, leases and current tab, or, when that one is gone, what it owned and nobody
-  claimed since (`registry.adoptIdentity`, remembered 10 min; a departed owner never blocks anyone).
-  The HTTP endpoint ends the idle older sessions of that identity at once. Session names were already
-  the daemon's, not an agent's; the field report ("No session named n-bs" right after `open
-  session:"n-bs"`) was `open` reading only `name`.
-- **(3.5) The call log** (`daemon/calls.js`). Every call except `browser_status` gets an id and its
-  outcome is kept an hour: `opId` (an idempotency key per identity — never acted on twice; an unknown
-  outcome refuses a resend), `replyWithinMs` (answer `pending` and go on), `browser_status callId` /
-  `calls:true`, and late outcomes of calls the daemon gave up on (relayed: the relay id is kept in
-  `lateRelays`; launched: the abandoned promise reports). An MCP client's own timeout is shorter than
-  real actions; this is what makes "did it happen?" answerable.
-- **(3.5) Idle claims.** `ensureOwnership` refuses only for an owner that is connected AND active (a
-  call running, or one within `G9_IDLE_CLAIM_MINUTES`, default 15); otherwise the next mutating call
-  takes the tab and says so (`tookOver`). Connections outlive their agents.
-- **(3.5) Strict argument names.** `Router.call` refuses an argument the tool's schema does not list
-  (`mcp/tools.js unknownArguments`, with a did-you-mean) — except routing keys. It used to be ignored.
-- **(3.4) close and focus never queue.** `browser_tabs close` first ends every call running or waiting
-  on that tab (cancelled in its engine too), then closes it under its own 20 s; focus likewise goes
-  straight to the engine. Closing is how anyone gets out of a stuck tab.
-- **(3.4) The watchdog.** A cancelled call still running 1.5 s later has its tab recovered
-  (`cdp.recoverTab`): every CDP command waiting there is rejected, so the call ends with
-  `[recovered] …`; the extension detaches and re-attaches the debugger (a launched engine re-enables
-  its domains). The extension answers a cancelled call within 5 s whatever happens; the daemon gives a
-  relayed call 8 s after the cancel before it frees the queue.
-
-### 4.11 Engine 2 holds every new target until it is prepared
-
-`platform-cdp` runs browser-level `Target.setAutoAttach({autoAttach:true, waitForDebuggerOnStart:true,
-flatten:true})`, and forces `waitForDebuggerOnStart:true` on the tool layer's page-level auto-attach
-too. Every target that attaches is resumed with `Runtime.runIfWaitingForDebugger` right after the
-daemon's `prepareTab`/`prepareChild` hooks have SENT their commands (bounded by `PREPARE_BUDGET_MS`,
-3 s); non-tabs are resumed at once; nothing is ever left paused. Why (all measured on Edge and Chrome
-153, live round 3):
-
-- With `waitForDebuggerOnStart:false` (the original design's setting) Chromium still held a
-  `window.open()` popup until somebody resumed it, and the opener wedged: the click that opened it
-  never returned (raw probe: 15 s; product: failed after 21–25 s in 18/18 stealth runs and 7/7 Engine 2
-  runs), the popup stayed at `url ''`, and the opener's next goto timed out. Resuming held targets:
-  the click returns in 36–48 ms.
-- A tab the page opens must get its persona (timezone, locale) and the tool layer's domains before its
-  first document, or its first load's network is missed and its first script reads the host's time
-  zone. A held target answers nothing while held (`Network.enable` did not return in 8 s) but applies,
-  in order, every command sent before the resume — so the hooks SEND and never await.
-- A cross-site iframe runs in its own renderer: per-page `Emulation.setTimezoneOverride` does not reach
-  it (it reported the host's time zone and `de` under a de-DE/Europe/Berlin persona, 7/7 runs), so the overrides
-  go to the held child's own session. A cross-site popup starts in the opener's renderer (a second
-  locale override there is refused) and gets its locale again when its own document commits.
-
----
-
-## 5. Security model: the local trust decision (D7)
-
-**Owner decision (D6/D7, §2.0, 2026-09-21): the deployment is local and trusted.** Attaching a tab gives
-full access to every tab, title, URL and cookie; there is no token, no pairing, no mode, no allowlist,
-no cookie scoping and no title withholding. v1's 2026-09-01 decision still applies: work whose purpose
-is defending against a malicious local extension, user or process (bridge impersonation, local secret
-theft, redaction, encrypted evidence, exact extension-id allowlists) is out of scope unless the
-deployment model changes. Do not re-propose it.
-
-What is still refused, and why each costs the owner nothing:
-
-| Refusal | Why it stays |
-|---|---|
-| The daemon binds `127.0.0.1` only. **Never** `0.0.0.0`. | Prevents an accidental LAN exposure; loopback costs nothing. |
-| WebSocket upgrades whose `Origin` is `http(s)://…`, the literal `null` (a sandboxed frame or a `file://` page) or any unknown scheme get 403 — pages on `127.0.0.1`/`localhost` included. Extension origins and a MISSING Origin (shim, runner, desktop) are accepted. | A web page in the person's own browser is not local: without this any site could `new WebSocket('ws://127.0.0.1:8765/g9')` and drive every tab. A page cannot forge its Origin; native clients send none. (A deviation from D7's wording, recorded in ARCHITECTURE_V2 §0.) |
-| `/health` CORS header only for extension origins. | A blanket `*` would let any page probe for the daemon and read its home path. |
-| A v1 extension is refused (close 4001, "reload the v2 extension"); a v1 bridge on the port is named by pid, never displaced. | Mixed versions fail loudly instead of half-working. |
-| Admin ops (halt/resume, settings, schedule, extension install, shutdown) are UI-only. | An agent can never resume a Stop or reconfigure the machine. |
-| Malformed/oversized frames (64 MiB cap) close that connection (1009), never the daemon. | A crash inside a socket handler would look like a daemon that never started. |
-| `launchBrowser` refuses `--enable-automation` (always), `--remote-debugging-port/-address/-pipe/-io-pipes`, the switches owned by an option, `AutomationControlled` below stealth, and a default user-data-dir (or one inside it, junctions resolved). | Engine 2 has no debugging port anything else could reach; it never identifies as automation; it never touches a person's browser profile (Chrome 136 rule, App-Bound Encryption). |
-| A profile signed in to a browser account is refused at stealth and warned otherwise. | Its synced passwords, history and extensions would enter agent runs (§9 v2.0.0 entry). |
-| `browser_engine stop` refuses an extension engine, and a launched engine with another agent's tab or another client's `acquire` hold (unless `force`). | G9BrowserAgent never closes the person's browser; one agent does not end another's run silently. |
-| (3.2) The ONE way off loopback is `mcp/http.mjs`, and it refuses to listen on a non-loopback address without a bearer token of at least 24 characters (compared in constant time). A request carrying an `Origin` is 403 unless listed in `G9_MCP_ALLOWED_ORIGINS`; bodies over 64 MiB 413; at most 32 sessions. | The daemon stays password-less and on `127.0.0.1` (D7 is unchanged for it). A browser node on a server is reached by agents elsewhere, so the token is the lock; a web page must not be able to use the endpoint through a visitor's browser (MCP's DNS-rebinding rule). |
-| (3.2) The browser node (`docker/`): ports published on `127.0.0.1` only (a test fails otherwise), `HARDEN_DESKTOP=true` (no terminal, no sudo in the web desktop), no apps panel, no desktop commands, no MCP endpoint without a token; the desktop is reached only through TLS and a password at the reverse proxy. | Whoever reaches the desktop page drives a browser that is signed in to an account; nothing else should be reachable from it. |
-
-Supply chain: **zero npm dependencies** in `extension/`, `engine/`, `daemon/`, `mcp/`, `lib/`,
-`runner/` (D11); the WebSocket server, client and MCP are hand-written. Only `desktop/` has
-dependencies (electron, electron-builder, electron-updater). The installer is **not code-signed**
-(no certificate available; SmartScreen warns on first run).
-
-Extension permissions (manifest 3.2.0, `minimum_chrome_version` 125 — flat child sessions):
-
-| Permission | Reason |
-|---|---|
-| `debugger` | The CDP channel. The core of Engine 1. |
-| `tabs`, `activeTab` | Tab list, full titles/URLs, attach, popout. |
-| `cookies` | Cookie reads (HttpOnly included) and the handoff export. |
-| `storage`, `unlimitedStorage` | State, recordings, issues; attachment bytes in IndexedDB. |
-| `alarms` | Service-worker revival heartbeat. |
-| `sidePanel` | The control UI. |
-| `downloads` | Engine 1 download tracking (EXT-02; `Browser.setDownloadBehavior` is not reachable through `chrome.debugger`). |
-| `<all_urls>` | Attaching to arbitrary pages. |
-
----
-
-## 6. Component reference
-
-Signatures are in ARCHITECTURE_V2 §3–§11; this section says what each module is for and what must
-not be broken.
-
-### 6.1 Extension — host and seam
-
-- **`extension/sw.js` — Engine 1's host.** Lifecycle (install/update, the welcome tab once per
-  version, heartbeat, auto-attach), the transport to g9d (`call` → `runTool`, halts, `reload` when
-  idle, `watch` streams frames and pointer samples), and the panel commands (ARCHITECTURE_V2 §13). It
-  reads `dev-daemon.json` (or v1's `dev-bridge.json`) before the first connect — the isolated live
-  test's private daemon address. No tool logic lives here any more.
-- **`lib/platform.js`, `platform-extension.js`, `platform-cdp.js` — the seam (§4.6).** The extension
-  side is thin wrappers over `chrome.*`; its `settings` cache the panel's Input level synchronously
-  (D-b semantics, §4.8). `platform-cdp` supports several launched browsers at once: tab handles from
-  the daemon, page sessions from browser-level flat auto-attach, the child → tab map updated
-  synchronously before any listener runs, held targets (§4.11), `ensureFront`, real window state via
-  `Browser.getWindowForTarget`, cookies over `Storage.*` per browser context, downloads over the
-  BROWSER session (`Browser.setDownloadBehavior allowAndName`, attribution by frame id; a popup's
-  download is attributed to its watched opener with `viaTabId`), and `platform.image` decoded inside a
-  hidden utility page of the launched browser (Node has no image decoder and v2 has no dependencies).
-- **`lib/cdp.js` — the choke point.** `send()` with the halt check, attach check, per-command
-  timeouts (`timeoutFor`; slow commands such as `Page.captureScreenshot` 45 s), named timeout errors
-  (a navigation timeout names the server, not "stuck"), the auto-enable set per stealth level, and
-  `sendOnLiveSession` for per-frame acks. v1's functions kept their signatures; v2 added exports
-  (`timeoutFor`, `COMMAND_TIMEOUT_MS`, `SLOW_COMMANDS`, `NAVIGATION_COMMANDS`, `timeoutMessage`, `asPerson`,
-  `attachHeld`, `forgetTab`, `applyStealthLevel`, `runtimeEnabledTabs`), and `sendOnLiveSession` takes a
-  `sessionId` (ARCHITECTURE_V2 §4.1b). (3.4) Every step before a command is bounded — the debugger
-  attach 10 s, each domain enable 5 s (sent together; one that does not answer is enabled later, when a
-  tool needs it), `Target.setAutoAttach` 5 s, the state write 5 s — and one attach per tab runs at a
-  time. `CSS` left the attach set (`inspect styles` enables it). `pendingCommands`, `recoverTab`
-  (the watchdog, §4.10), `keepAwake` (focus emulation + `Page.setWebLifecycleState active`, applied
-  again after any re-attach), `evaluate(…, { timeoutMs })`, `evaluateUserExpression` (the one named
-  main-world helper for an agent's or a flow's own expression). `platform-extension` honours
-  `timeoutMs` on attach, detach and sendCommand (it used to ignore it).
-- **`lib/state.js`** — state over `platform.storage` (no modes: `currentTabId`, `attachedTabs`,
-  `sessions`, `inputMode`, `autoAttach`, `dialogs`, daemon link state, activity), `serialize()`,
-  `migrateLegacySettings()` (removes v1 `settings.mode` once), `getAbout/setAbout`.
-- **`lib/store.js`** — recordings and issues in `storage.local`, attachment bytes and video frames in
-  `platform.blobs` (extension: IndexedDB `g9-attachments` v2, unchanged schema; daemon:
-  `G9_HOME/store/blobs`). Writes go through `serialize()`.
-- **`lib/transport.js`** (extension only) — one daemon, one port, path `/g9`; `/health` preflight so a
-  still-running v1 bridge is never displaced; "connected" means welcomed; stale-socket guard; a refusal
-  (`welcome.problem`, 4001) stops retrying until a person presses Reconnect; `instanceId`/`loadId`/tabs
-  in the hello (D-c); handoff requests default to 185 s.
-
-### 6.2 Extension — shared libraries
-
-- **`lib/world.js`** — the isolated world `g9` (§4.7): `contextFor`, `inWorld`, `callInWorld`,
-  `verifiedContextFor` (an id proven by the guard, for `Runtime.addBinding` by id), `callOnObject`.
-- **`lib/humanize.js`** — the dispatcher (§4.3, §4.9): `perform()`, `levelFor()` (D-b), per-tab seeds,
-  calibrated profile storage, the hidden-page checks and messages (`HIDDEN_REMEDY`), `MOUSE_PRESSURE`.
-- **`lib/pointer.js`** — the pointer position per tab (persisted) and the cursor track (10 000
-  samples/tab ring, in memory), in top-level CSS pixels on the `Date.now` clock that frames use.
-- **`lib/screencast.js`** — one `Page.startScreencast` per tab shared by consumers (`video:<issueId>`,
-  `watch`): the most demanding parameters win; frames are acked before fan-out, except for
-  `backpressure:true` consumers (the issue video: ack only after the frame is written, 5 s cap). An
-  orphan stream after a worker restart is acked and stopped.
-- **`lib/refs.js`, `lib/frames.js`** — refs (§4.2) and cross-origin child sessions: flat auto-attach
-  repeated on each child so nested frames are reachable; `browser_inspect frames` includes
-  out-of-process frames (a round-2 fix).
-- **`lib/locators.js`, `lib/signature.js`, `lib/flowspec.js`, `lib/visual.js`** — recorder identity,
-  regression memory and FlowSpec (§8b, §8c); `visual.js` decodes through `platform.image`.
-
-### 6.3 Extension — tools
-
-- **`tools/index.js` — the shared runtime.** The `TOOLS` table and `runTool`: halted → resolve →
-  dialog (scoped to the call's own tab) → run → activity log; `isReadOnly` (stricter for
-  `console clear`, `network clear`, `diagnose performance reload`); `status({tabId})` reports THAT tab
-  (F4); the delivery tag on input errors (§4.3a). The extension and the daemon both call it: an agent
-  must never get a different result from the same call on another engine.
-- **`tools/events.js`** — the CDP event fan-out moved out of `sw.js`: console/network ingestion,
-  recorder bindings, dialogs, screencast frames, world invalidation, per-tab cleanup. Every handler
-  reports its own failure and never throws into the event source.
-- **`tools/tabs.js`** — target resolution without modes, `listTabs` (full titles/URLs, keyed by
-  `tabId`), attach, sessions, `waitForTab`, `popout` (Engine 1: `chrome.windows.create({tabId})`, the
-  renderer is kept; waits until the tab lists with its title, then reports `visible` from the page's
-  `visibilityState` about 600 ms later. Two callers, two rules since 2.0.3: the side panel's button
-  passes `focus:true` and its window comes up in front; an agent's is created unfocused and focus goes
-  back to the person's window only if the browser moved it. Default geometry: `popoutGeometry()`),
-  `handoffExport` (daemon-only), `realWindowState`.
-- **`tools/interact.js`** — click/double/right/hover/type/key/scroll/drag/select/upload at three
-  levels, the witness and delivery states, obstruction checks, hidden-page refusal, wheel-based reach.
-- **`tools/snapshot.js`** — accessibility tree, pruned (interactive roles always kept, unnamed
-  structure dropped, 900 emitted lines); `a11y+text` extracts text in G9BrowserAgent's world; a tree with only
-  its root while the body has elements is asked for again (a CfT flake mitigation). Every regex escape
-  in injected code is doubled (self-test section 17). (3.4) `scope` (a ref, or a CSS selector — the
-  element's AX node, else the topmost AX nodes inside it), `roles`/`name` (regex) filters and
-  `interactiveOnly` (flat lines; every filtered match with a DOM node gets a ref), `diff:true` (against
-  the caller's previous diff:true snapshot of the page with the same options, kept in `snapdiff:<tab>`
-  for 8 callers, cleared on navigation: `+` added, `~` changed with what it was, `-` removed), and
-  `find()` behind `browser_inspect what:"find"`.
-- **`tools/navigate.js`** — goto/reload/back/forward/wait with real conditions; at human/stealth a
-  post-load human idle (600–1500 ms, `humanIdleMs`). `timeoutMs` is the whole goto's deadline and
-  `Page.navigate` gets it (at least 20 s): v2.0 cut `Page.navigate` at a fixed 20 s and called a slow
-  server "stuck" (round-3 fix; measured: a 25 s time-to-first-byte now returns after 26 s). (3.4)
-  `wait` also takes `predicate` (a main-world expression, polled until truthy; the final value comes
-  back) and `ref`+`state` (visible/hidden/enabled/disabled/checked/unchecked/gone/present, in G9's
-  world), up to 2 h, polling every 250 ms, then 1 s after 10 s, 2 s after 5 min; a cancelled call stops
-  the wait at its next look.
-- **`tools/capture.js`** — screenshots; at human/stealth an element is brought in with the wheel and
-  clipped inside the viewport (no `captureBeyondViewport` resize, no `scrollIntoView`); full page
-  refused at stealth when taller than the viewport, taken with a `pageSaw` note at human; results carry
-  `pointer`; a capture over 10 s gets a cause (hidden, background, behind another tab, minimized).
-- **`tools/observe.js`** — console/network ring buffers (500 console entries, 400 requests, 512 KB per
-  text body, 8 MB of bodies per HAR, 4 000 characters per console entry at write time), cleared before
-  every navigation; on quota rejection the buffer keeps its newest quarter and says so. At stealth
-  `read` reports that page console capture is unavailable.
-- **`tools/inspect.js`** — dom/styles/box/storage/cookies/frames; any domain's cookies, full values
-  (a 929-character JWT comes back whole — v2.0 cut values to 77 characters, a round-2 fix).
-- **`tools/downloads.js`** — Engine 1 via `chrome.downloads` (attribution `exact`/`probable`/`unknown`,
-  file facts = the browser's record, no hash); Engine 2 via the browser session with file facts from
-  disk (size, sha256, magic bytes, sniffed type, `source:'disk'`). `verified:false` with the reason
-  when nothing could be checked; `watch_downloads` starts a fresh list. (3.4) For Engine 1 the daemon
-  reads the file at the browser's final path and adds `path`, `sha256` and `file` (`source:'disk
-  (daemon)'`) when it can.
-- **`tools/jobs.js`** (3.4) — `evaluate job:true`: the job lives in the PAGE (`window.__g9jobs[id]`:
-  state, progress, bounded value), so it survives its caller, a new MCP session and a worker restart,
-  not a navigation (`state:"lost"`). `__g9job.progress(fraction, note)`, `__g9job.signal` (aborted by
-  `job_cancel`). Status values ≤ 256 KiB of JSON, 20 finished jobs per page; visible to the page (not
-  for stealth runs).
-- **`tools/fetch.js`** (3.4) — `network fetch` from G9's isolated world (universal access: the
-  browser's cookies for the URL, no CORS refusal for the read), ≤ 40 MiB; the bytes go to the daemon
-  (router `#finishFiles`), which hashes them and writes `savePath` or bounds the body.
-- **`tools/batch.js`** (3.4) — `recording batch`: up to 200 steps validated before any runs, run in
-  the engine (navigate, input by ref or role+name with `nth`, wait, evaluate, extract, `saveAs` →
-  `{{name}}`), a compact line per step, stop at the first failure with an excerpt (the same-role
-  elements when a role+name matched nothing, else the step's area or the page's controls).
-- **`tools/record.js`** — the recorder in world `g9` (script by `worldName`, binding by name and by
-  context id), raw input samples for calibration (`input-samples.json`: key classes and timing, never
-  text; nothing from password fields), a second start on a recording tab refused, `calibrateFromRecording`.
-- **`tools/replay.js`, `tools/qa.js`, `tools/netpin.js`, `tools/netrules.js`, `tools/issues.js`,
-  `tools/diagnose.js`, `tools/emulate.js`** — as in §8b/§8c and v1, moved onto the seam. Replay passes
-  `humanize`/`seed` and waits (500 ms quiet, 2 s cap) for late evidence after the last step
-  (`settledAfterLastStep`); `awaitQuiet` starts the quiet window only once a poll has seen no request
-  in flight (2.0.2). Issue video is a screencast consumer and stores `pointer-track.json`
-  (`g9-pointer/1`). `diagnose health` caps findings per severity (30/20/10); `performance` returns
-  aggregates only.
-
-### 6.4 `extension/humanize/` — the pure library
-
-`prng.js` (mulberry32 + normal/log-normal), `profiles.js` (built-in `off`/`human`/`stealth`),
-`profile.js` (resolve/validate; `off` is the only direct level), `plan.js` (pointer start, target point
-sampling, `sequence`, `planGap`), `mouse.js` (Bézier path, Fitts duration, minimum-jerk, overshoot and
-correction, jittered sampling, tremor, clicks, drags), `wheel.js` (100 px notches in bursts, drift,
-optional overshoot), `keys.js` (US QWERTY key definitions, shifted characters, chords, `location`,
-typos from an adjacency table), `calibrate.js` (`fitProfile` from v1 raw events or the v2 recorder's
-samples), `index.js` (re-exports). Planners throw a `RangeError` for an off-screen target ("scroll it
-into view first"). Model limits are in §8.
-
-### 6.5 `engine/` — Engine 2
-
-- **`find.js`** — installed Edge/Chrome/CfT and their versions, read from the executable's PE version
-  resource (a staged update makes directories and manifests lie); `g9Home()`; the default-profile
-  guard (realpath, junctions).
-- **`cft.js`** — Chrome for Testing: pinned in `versions.json` (153.0.8010.52, sha256 trust-on-first-use
-  cross-checked with Google's MD5), downloaded with Range resume and an IPv4/IPv6 retry
-  (`storage.googleapis.com` answered HTTP 403 over IPv4 from this location; `HTTPS_PROXY` honoured),
-  extracted with `tar -xf` (pure-JS zip reader fallback, byte-identical on the real 205 MB zip),
-  installed atomically under a cross-process lock, one line per event in `engine-versions.log`.
-- **`launch.js`** — `launchBrowser`/`buildArgs`: the designed switch list plus the recorded deviations
-  (`msImplicitSignin` in `--disable-features`, `--disable-sync`, `--disable-component-update` omitted
-  at stealth and for warm, `--disable-frame-rate-limit` for CfT only, headless `--screen-info` with a
-  48 px taskbar and a maximized-size window), `--disable-features`/`--enable-features`/
-  `--disable-blink-features` merged into one switch each, the refusals of §5, argv recorded, a
-  profile already in use refused, `close()` → `{exit, killed, leftovers, profileRemoved, gracefulMs,
-  closeMs}`: `Browser.close`, up to `GRACEFUL_EXIT_MS` (30 s, sized from a measurement in 2.0.2) for a
-  clean exit, then a process-tree kill and sweep; `exit` is never null once the process is gone
-  (`{code:null, signal:null, gone:true}` when its exit event is late). `engine/README.md` explains
-  every switch.
-- **`pipe-cdp.js`** — CDP over fd 3/4: NUL-framed JSON decoded from raw Buffers (split UTF-8 and 24 MB
-  replies in 64 KB chunks are tested), ids, `sessionId` routing, 20 s default timeout with the
-  `SLOW_COMMANDS` table, every pending call failed at once by name when the browser exits.
-- **`profile.js`** — `G9_HOME/profiles/<name>/` + `<name>.json`; preferences merged only while no
-  browser uses the profile; `warm()` (a headed window for a one-time login); `signInState()` (booleans
-  only); `clearSessionRestore()` (CfT reopened the previous session's tabs on every relaunch).
-- **`stealth.js`** — levels, `autoEnableDomains`, `launchArgsFor` (D-a), `launchWarnings`,
-  `checkConsistency` (locale/timezone/Accept-Language).
-- **`firewall.js`** — Chrome for Testing has no Windows Firewall rule of its own, so the first launch
-  from each new executable path carries a warning that Windows may ask and that either answer is fine
-  (G9BrowserAgent uses a pipe, not a port); the paths already seen are kept in `G9_HOME/engines/firewall-seen.json`.
-- **`manager.js` — `EngineManager`, owned by the daemon.** Configures `platform-cdp` (handles, file
-  storage and blobs, the downloads `fileInfo` hook, broadcasts), wires `tools/events.js` as `sw.js`
-  does, imports every shared module lazily (a broken Engine 2 must not stop the daemon serving the
-  extension). Launch: sign-in check, persona (locale → profile languages, timezone), session-restore
-  cleared, the downloads-hub preference, one launch per profile at a time (`reuse`), stray start-up
-  pages closed and reported (`closedAtLaunch`), a headed window fitted to its screen's work area (size
-  only, never moved or activated). `#prepareTab`/`#prepareChild` (§4.11), contexts, tabs, the
-  parallelism gate, evidence runs for replays (`result.json` keeps warnings, steps, surprise count),
-  handoff import, `warm`, versions. `watch(tabId, on, consumerId)` runs the changes for one (tab,
-  consumer) through a chain of its own, in the order they were asked for, so the last request wins for
-  the whole watch: map, pointer subscription, watchdog and screencast (2.0.2).
-  (3.2) `launchArgsFromEnv()`: `G9_LAUNCH_ARGS` (a JSON array or a space-separated list, `--`
-  switches only) is added to every launch, before the caller's `extraArgs`; `buildArgs` still refuses
-  the switches it owns. The browser node sets `--no-sandbox --test-type` (a container has no user
-  namespaces for Chrome's sandbox; the container is the sandbox).
-
-### 6.6 `daemon/` — g9d
-
-- **`g9d.mjs`** — the CLI (`--port`, `--home`, `--foreground`); a port held by another g9d exits 0
-  (two shims raced), held by anything else logs the holder and exits 1; a home another live g9d
-  already serves (`home-lock.js`, `G9_HOME/daemon.lock`) exits 0, naming that daemon's port
-  (DAEMON_PROTOCOL §8).
-- **`daemon.js`** — composition: WsServer → Registry → Router → extension relay | EngineManager;
-  admin ops; `daemon.json`; idle exit; the log (`G9_HOME/logs/daemon.log`, rotated at 5 MB). The
-  `watch` admin op answers `{watching:false, tabId, problem}` when a launched engine's stream did not
-  start, and `{watching:false, tabId}` when an unwatch overtook the start; the watcher and its run are
-  undone first (2.0.2).
-- **`ws-server.js`** — hand-written RFC 6455 (codec in `lib/ws-codec.mjs`), many clients, the Origin
-  rule (§5), inline ping answers, `/health`.
-- **`registry.js`** — clients, engines, handles, ownership, sessions, per-tab queues, halts, parked
-  extension engines (D-c). No I/O, unit-tested without sockets.
-- **`router.js`** — every call: halt → target → ownership → queue → relay (ids rewritten) or Engine 2;
-  what the daemon answers itself (`browser_status` overlay, `browser_engine`, `browser_tabs`
-  list/open/claim/release/popout/handoff/sessions, store-level recording/issue actions across both
-  stores); per-tool timeouts (`G9_TIMEOUT_MS`, default 120 s, as a floor raised per tool — replay 30
-  min, handoff 3 min, …; DAEMON_PROTOCOL §3); `deliveryFields`. (3.4) `caller.deadlineAt` on every call
-  it sends (a retrying tool budgets from it — screenshots, EXT-04); `abandonCallsOn(handle)` for close;
-  `#finishFiles` (fetch, screenshot `savePath`, Engine 1 download paths and hashes; relative paths under
-  `<G9_HOME>/files/`, written atomically); waits to 2 h, evaluate to 4 h.
-- **`handoff.js`** — cookie conversion (Chrome → CDP shapes; expired skipped), the one-shot storage
-  seed script (world `g9`, top frame of that origin only), `NOT_TRANSFERRED` (in-memory state,
-  IndexedDB, service workers). The result's `storageCheck` counts what actually holds after load.
-- **`storage.js`** — `chrome.storage` semantics exactly (file-backed `local` written atomically and
-  coalesced; in-memory `session`) and `FileBlobs`.
-- **`evidence.js`** — `runs/<runId>/` (`engine.json`, `frames/`, `frames.jsonl`, `pointer.jsonl`,
-  `downloads.jsonl`, `result.json`), caps from `settings.evidence` (counted, not written, beyond them),
-  and `fileInfo` (size, sha256, magic bytes, sniffed mime) for downloads. `prune()` keeps the newest
-  `keepRuns` run folders and never touches an active one; its passes run one at a time through a
-  chain, and the delete retries Windows' EPERM/EBUSY (2.0.2).
-- **`scheduler.js`** — entries in `settings.schedule` (daily or every N minutes); a due entry runs the
-  runner as a child with the daemon's own `process.execPath` (under the desktop: G9BrowserAgent.exe as Node);
-  accepts the runner's and the desktop's entry shapes. Enabled entries hold off idle exit.
-- **`settings.js`** — `G9_HOME/settings.json`: port, defaultBrowser, headless, humanize, stealth,
-  maxParallel (8), evidence caps, idleExitMinutes (60), updateUrl (`https://`, or `http://` only on
-  localhost/127.0.0.1/::1; `file://` refused),
-  updateChannel (stable|beta), schedule. Unknown keys kept; bad values refused by name.
-- **`paths.js`, `project.js`, `flows.js`, `extension-update.js`** — the home rule; the project adapter
-  (`g9.project.json`, `workspaceDomains` ignored in v2); the FlowSpec library on disk; the desktop's
-  extension updater (copy to `extension.new`, swap, `{type:'reload'}` when no relayed call is in
-  flight — the folder path, and so the unpacked extension id, never changes).
-
-### 6.7 `mcp/`, `lib/`, `bridge/`
-
-- **`mcp/shim.mjs`** — the stdio front end: a `DaemonLink` and `createMcpServer(link)` on stdin/stdout.
-  stdout is MCP only; diagnostics go to stderr. It connects to the daemon after the client's
-  `initialize` (or 2 s after start, whichever comes first), so the daemon learns the client's name at
-  hello; connecting at start registered agents as "mcp-agent" in a race (3.1.0).
-- **`mcp/link.mjs`** (3.2, moved out of the shim) — `DaemonLink({ name, cwd, project })` connects to
-  `ws://127.0.0.1:${G9_PORT||8765}/g9`; on `ECONNREFUSED` spawns `daemon/g9d.mjs` detached and hidden
-  and retries for 8 s; a non-g9d `/health` (a v1 bridge) makes every tool fail naming its pid and the
-  fix while MCP itself keeps working; a dropped daemon fails the calls in flight and the next call
-  reconnects. How it starts the daemon (node, the app in Node mode, or an AppImage through the
-  bootstrap) is `lib/runtime.mjs`. `close(reason)`: the daemon logs the reason beside "agent
-  disconnected".
-- **`mcp/server.mjs`** (3.2) — `createMcpServer(link, { transport })`: the 15 tools, resources
-  `g9://guide` and `g9://status`, `browser_status` adding `shim: { version, pid, transport }`, and
-  `initialize` naming the link after `clientInfo.name`. Shared by both front ends.
-- **`mcp/http.mjs`** (3.2) — MCP Streamable HTTP (POST and DELETE on `/mcp` or any path ending in
-  `/mcp`; GET 405; `/healthz` says only "ok"). Each `initialize` opens a session with a `DaemonLink` of
-  its own: one agent per session, with its own tabs, ownership and queue; DELETE, 30 idle minutes
-  (`G9_MCP_IDLE_MINUTES`) or eviction at the 32-session limit (least recently used idle one) ends it.
-  Security rules in §5. `G9_MCP_HTTP_HOST` (127.0.0.1), `G9_MCP_HTTP_PORT` (8931), `G9_MCP_TOKEN` or
-  `G9_MCP_TOKEN_FILE`, `G9_MCP_AGENT_CWD` (whose `g9.project.json` the sessions get). (3.4) Each
-  session's agent carries an identity (`X-G9-Agent`, else clientInfo.name; `G9_MCP_AGENT_IDENTITY`
-  name|header|off), and a new session ends the idle older ones of the same identity (§4.10).
-- **`mcp/mcp.js`** — hand-written MCP (`initialize`, `ping`, `tools/*`, `resources/*`; protocol
-  versions 2025-06-18, 2025-03-26, 2024-11-05); tool failures are `isError:true` results, never
-  JSON-RPC errors; `dataBase64` results become image blocks; remembers `clientInfo.name`. (3.2)
-  `handle(msg)` answers one message and returns the response (or null for a notification), so the
-  HTTP transport uses the same routing as stdio. (3.4) Compact results by default (`G9_MCP_COMPACT=0`
-  restores indented JSON): no indentation, and a long `tree`/`text` as a `tree:`-headed plain-text block
-  after the JSON; `resultFromContent` puts it back for G9's own clients (the runner, the harnesses).
-- **`docker/`** (3.2) — see [docker/README.md](docker/README.md). Base: LinuxServer.io's Chromium on
-  Selkies (Debian 13, s6-overlay, user `abc`, home `/config`), pinned by digest. Adds Node 22,
-  `google-chrome-stable` (Engine 2's browser), Noto, emoji and Vazirmatn fonts, `/opt/g9` (package.json,
-  lib, daemon, engine, mcp, runner, extension: no tests, desktop app or docs), `svc-g9d` (the daemon as
-  `abc`, loopback), `svc-g9mcp` (the endpoint on 8931; `sleep infinity` without a token), the desktop's
-  Chromium started with `--load-extension=/opt/g9/extension --silent-debugger-extension-api` (Chromium
-  still takes the flag; branded Chrome dropped it in 137), and a health check (desktop, daemon
-  `/health`, endpoint `/healthz`). (3.2) The switches live in `/usr/local/bin/g9-chromium`; the
-  autostart only calls it.
-  - `init-g9-desktop` (oneshot, after `init-selkies-config`, before `svc-de`) copies the autostart
-    from the image on every start.
-  - `svc-g9-quit` (longrun) closes Chromium with SIGTERM from its `run` script's TERM trap. Its
-    dependencies make it stop before `svc-de`, `svc-dbus` and `svc-pulseaudio`, and the watchdog
-    depends on it.
-  - `RESTART_APP=true` lets LinuxServer's watchdog start a closed browser again.
-  - `g9-chromium` clears `Default/Service Worker` when `/opt/g9/extension.build` (a hash of the
-    extension files) differs from `/config/g9/.extension-build`, and marks a killed profile as
-    exited cleanly.
-  - `/opt/g9/extension/deployment.json` `{"welcome":false}` is read by `sw.js` `readDeployment()`.
-- **`mcp/tools.js`** — the 15 schemas and `INSTRUCTIONS` (loaded into the agent's context by
-  `initialize`). Every sentence must describe behaviour that exists (EXT-17).
-- **`lib/version.mjs`** — the one version, read from `package.json`; `setup/unit/version.test.mjs`
-  fails when the manifest or `desktop/package.json` disagree. **`lib/ws-client.mjs`** — the shim's
-  WebSocket (not Node's global one: under `ELECTRON_RUN_AS_NODE` the Node is Electron's, and a native
-  client must send no Origin). **`lib/ws-codec.mjs`** — the shared frame codec, 64 MiB cap.
-  **`lib/runtime.mjs`** (3.1.0) — how a G9BrowserAgent script is started by whatever runs G9BrowserAgent: plain `node`, the
-  packaged app with `ELECTRON_RUN_AS_NODE=1`, or a Linux AppImage. An AppImage runs from a mount that
-  vanishes when it exits, so nothing may name a path inside it: the command is
-  `<$APPIMAGE> <G9_HOME>/bin/g9-run.mjs <script> --no-sandbox`, the bootstrap (`BOOTSTRAP_SOURCE`,
-  written by `ensureBootstrap`) resolves the script in the current mount and drops `--no-sandbox`,
-  which the AppImage's AppRun injects on systems without unprivileged user namespaces and Node
-  rejects ("bad option", exit 9). Also `installId` (the install a daemon or app belongs to: the
-  AppImage file, else the resource root) and `cleanChildEnv` (a launched browser gets no
-  `ELECTRON_RUN_AS_NODE` and none of the AppImage's own variables).
-- **`bridge/src/server.js`** — prints a note to stderr and imports `mcp/shim.mjs`, so MCP configs
-  written by v1's `install.ps1` keep working (self-test section 14).
-
-### 6.8 `runner/`
-
-`g9.mjs`: `list`, `run <flowId|suite:<name>|tag:<name>|all>`, `calibrate`, `approve`, `spec`, `ab`,
-`harvest` (a device platform: drains the app's passive flow recorder into
-`<flowsDir>/<flowsFolder>/candidates/*.candidate.json` — raw material, never loaded as flows).
-Default `--engine launched` (headless, own profile, flows imported from the repository's FlowSpec
-library into the launched store); `--engine extension` runs on the person's browser's current tab.
-`--browser`, `--headed/--headless`, `--profile`, `--humanize`, `--humanize-seed`, `--stealth`,
-`--keep-engine`, `--port`, plus v1's run options (`--env`, `--data`, `--report`, `--timing`,
-`--signature`, `--pin`, `--strict-pin`, `--seed`, `--no-compare`, `--project`, `--platform <device>`,
-`--fail-on`). `--env` is real (3.3.0): it re-points flow URLs at the chosen environment's
-baseUrl, resolves `{{baseUrl}}`, and selects that environment's known world; `--data` (then
-`G9_SECRET_<NAME>`) resolves `{{secret:…}}` parameters, and a flow whose required secret or
-`requires` preflight is unmet is SKIPPED, aged in `<reportDir>/skips.json`, and warned about after
-14 days. Suites honour `order: "risk-desc"` and `stopOn: "failure"` (the rest become NOT_RUN).
-Exit codes: 0 pass (warnings allowed; skips never redden), 1 product failure, 2 automation failure,
-3 confirmed surprise, 4 could not run, 5 a runner-internal ERROR — precedence 1 > 2 > 5 > 3 > 0.
-`report.mjs` writes `run.json`, `junit.xml`, `report.html`, `qa-automation-status.json` (plus
-`skips.json`); the report records every humanize seed and the run's provenance (git commit/branch
-of the project repo, the app build). `mcp-client.mjs` spawns the shim.
-
-### 6.9 `desktop/` — the Electron shell
-
-`main.mjs` (single-instance lock, tray, one `ui` connection to g9d, starting the daemon detached when
-nothing listens, IPC allowlist, updater, wizard side effects; flags `--smoke [--launch]`, `--hidden`,
-`--check-render <dir>` which renders every view off-screen at −32000,−32000 without activation),
-`preload.cjs`, `renderer/` (views: agents, engines, watch, runs, approvals, schedule, settings, setup;
-Watch draws frames on a canvas with the cursor from the pointer track, says "not live" for a hidden
-tab, and shows the daemon's `problem` when a watch did not start), `lib/` (daemon-client with per-call
-timeouts mirroring DAEMON_PROTOCOL §3 — a copy, checked by
-`daemon.test.mjs`; daemon-launch; extension-install; mcp-register for Claude Code, Cursor, VS Code and
-Claude Desktop, backing up first and never overwriting a `g9browseragent` entry silently; policies — HKCU
-`WindowOcclusionEnabled=0`, `HighEfficiencyModeEnabled=0`, `IntensiveWakeUpThrottlingEnabled=0`,
-`BackgroundTabFreezingEnabled=0`, `DeveloperToolsAvailability=1`, recorded first for Undo, one UAC
-prompt when HKCU\Software\Policies is not user-writable, Windows only; updater — electron-updater
-from the official GitHub releases by default (`updateMode` official/custom/off), `installMode` auto
-on Windows and an AppImage and manual on macOS and a .deb, restarting the daemon only when no run is
-active and no launched engine is open; wizard). Packaging (3.1.0): `electron-builder.yml` (Windows
-NSIS per-user `asInvoker`; macOS DMG + ZIP, arm64 and x64, ad-hoc signed; Linux `G9BrowserAgent-x86_64.AppImage`
-and a .deb; `publish: github ImanKari/G9BrowserAgent`), `scripts/build.mjs --win|--mac|--linux`
-(host only; `--as-version`/`--out` for the update test's older build), `scripts/verify-artifacts.mjs`
-(every file `latest*.yml` lists, and every production dependency inside each `app.asar`),
-`test/update-e2e.mjs` (real install and update). Versions installed: electron 44.4.5,
-electron-builder 26.15.3, electron-updater 6.8.9. Pages under test are never loaded here.
-
----
-
-### 6.10 `extension/panel/` — the side panel (v3)
-
-The panel is a client of the same service-worker commands an agent's calls end in (ARCHITECTURE_V2
-§13): a QA and an agent must never get different results from one button. v3 (decisions U1–U10, below) changed
-what it shows, not what the engine does.
-
-- **No Attach button.** The daemon pins each agent's tab on its first call (`daemon/router.js`
-  `#defaultTab` → `registry.setCurrent`), so the v1 button's job no longer exists. What was left —
-  starting console/network capture before the agent's first action — is **Record from now**
-  (`recordNow`: `attachTab` with `clearHalt`, optionally a reload, ONE activity line). The card
-  reads `attachedSince` to say "Recording … since HH:MM".
-- **Auto-attach is three-state** (`autoAttach: 'off'|'project'|'all'`, fresh installs `'project'`; a
-  stored boolean migrates once, `true→'all'`, `false→'off'`, preserving existing installs' choice).
-  *Project sites* matches tabs against `projectDomains`, the union of connected agents' project
-  environment hosts the daemon pushes as `{type:'projects'}`. It is a CAPTURE filter only: it never
-  detaches a tab attached by hand or by an agent and never refuses access (D6/D7). *All tabs* is not
-  the default because it shares one 10 MB `storage.session` quota across every site browsed, enables
-  `Runtime` everywhere (a debugger any site can detect), and keeps every tab out of Memory Saver.
-  `browser_status.autoAttach` stays a boolean for agent code; the string is `autoAttachMode`.
-- **Agents are told apart.** `#agentsFor` rows carry `project`, `cwd`, `current` (this browser's
-  Chrome tab id) and `currentEngine` (`extension`/`launched`/`elsewhere`/null); the tab chip calls
-  `focusTab`, the person's own gesture, allowed while Stop is on. The daemon line no longer shows a
-  project name: it was the folder of whichever session started the daemon.
-- **Popout/handoff in the moment of need.** A relayed call refused because its tab is hidden records
-  `blocked[tabId]` and broadcasts `agentBlocked`; the panel shows an alert above the tabs with Pop
-  out / Send to background / Dismiss. It clears on `agentUnblocked` (tab closed, focused, popped out,
-  handed off, a later delivered call, or the agent gone).
-- **Automation** groups by site (origin of `startUrl`, with a "No start URL" bucket) then suite; the
-  filter row (site, suite, tag, verdict, flaky, search) is built from values already in the index and
-  persists in `localStorage` (wrapped in try/catch); "Run N flows in <scope>" runs only the filtered
-  set. The drawer keeps every per-flow action and edits section, suite, tags, covered test cases and
-  start URL (`qa.updateRecording` validates http(s); `qaTestCaseIds` was silently dropped before v3).
-- **Issues** group by site then status; the issue index now carries `site`, `severity`, `tags` and an
-  `evidence` summary, backfilled once and serialized for issues saved before v3.
-- **Rendering rule:** the panel shows strings from arbitrary pages (titles, URLs, flow and issue names,
-  agent names). Build DOM with `createElement`/`textContent` only; `innerHTML` is allowed solely to
-  clear (`''`) or with a static literal, and `panel.test.mjs` scans for it. Links validate http(s)
-  and carry `rel="noopener noreferrer"`.
-- **Looking at it:** `node setup/panel-render.mjs --out <dir>` serves the panel with a stubbed `chrome`
-  and realistic fixtures (hostile titles included), screenshots every tab at 360 and 1000 px in light
-  and dark, and fails on any page exception, console error or horizontal overflow at 360 px.
-
-**The decisions behind v3 (U1–U10, approved by the owner on 2026-09-25).** Every item had to be
-justified by observed behaviour — a measured cost, a reported confusion, or a code path that makes a
-control redundant — never by taste. Non-goals: no UI framework, no build step, no telemetry, no change to
-tool semantics, to the daemon's ownership or halt model, or to the desktop app.
-
-| # | Decision | Evidence | As built, where it differs |
-|---|---|---|---|
-| U1 | The big **Attach current tab** button goes; a small **Record from now** control replaces it | The daemon pins each agent's tab on its first call and consults the extension's current tab only when the agent has none, so the button's v1 job was gone; only early console/network capture remained | A new `recordNow` panel command does attach and the optional reload, so the activity log shows one entry |
-| U2 | **Auto-attach** becomes three-state: Off / **Project sites (default)** / All tabs | All-tabs capture shares one 10 MB `storage.session` quota (`observe.js` MAX_CONSOLE/MAX_NETWORK and the quota-drop path), enables `Runtime` on every site (detected 12/12 in v2 stealth runs), exempts every tab from Memory Saver, and keeps the debugger bar up | `browser_status.autoAttach` stays a boolean (an agent testing `if (status.autoAttach)` would read `'off'` as true); the mode is `autoAttachMode`. Project sites is the default for a new install only; a stored v2 value maps on → All tabs, off → Off. Project domains are the hosts of the `environments` URLs in each connected agent's `g9.project.json` (a project file has no separate domain list) |
-| U3 | Pop out / Send to background stay, but are offered in the moment of need (an alert when an agent's tab is hidden) and otherwise folded into one group | The two buttons exist to prevent one failure, `[delivery: not-delivered; tab hidden]`; they demanded foresight and carried four lines of copy each | As decided (`agentBlocked` / `agentUnblocked`, above) |
-| U4 | The **Agents** list shows who each agent is (project folder) and which tab it is on (a chip that focuses it); the daemon line drops the misleading project name | `daemon/daemon.js #agentsFor` sent only `owned`, so three agents rendered as identical rows; the daemon line showed the project of whichever session started the daemon | `currentEngine` also takes `'elsewhere'` (a tab in another browser's extension), shown as "working in another browser" rather than a wrong "no tab yet"; a launched-engine agent shows "working in a launched browser" with no title or URL |
-| U5 | The current tab's URL shows the origin plus a truncated path, never many wrapped lines | A real-use screenshot: a signed URL filled a third of the panel | As decided (`extension/lib/sites.js`) |
-| U6 | **Automation** is organised site → suite → flow, with filters and a per-flow drawer | The store index already carried `startUrl`, `suite`, `folder`, `tags`, `lastRun`, `flaky`, `assertionCount`, `environment`; the list rendered flat and used none of it | `recUpdate` also accepts `startUrl` (http(s) only) and `qaTestCaseIds`, and the drawer has a Start URL field (the ids the panel sent were being dropped, and nothing could give an old flow a start URL). Verdict labels are short ("Product fail", "Test fail", "Surprise", "Warnings") to fit one row at 360 px |
-| U7 | **Issues** are organised by site and status, with severity and tags shown and filterable | The issue index carried only id, title, url, status, filedAs and dates; severity and tags lived in the record, so the list could not show or filter them | The index also carries `site` and an `evidence` summary, backfilled once for issues saved before v3 |
-| U8 | One visual system: tokens, components, density, accessibility — still zero-dependency vanilla JS/CSS | `panel.css` defined tokens but applied them unevenly, and helper prose was always expanded | The dark theme's accent is `#9d97f5`, for a contrast of at least 4.5:1 on the dark card |
-| U9 | The icon is replaced with one generated elsewhere from a prompt; G9BrowserAgent's work is wiring only | Owner decision | Built in 3.0.1 from the owner's artwork (`setup/make-icons.ps1`, §9). At 16 px the whole drawing is a blur, so that size is a crop of the browser window with "G9BrowserAgent" — a deviation from "one design at every size" that the toolbar at 100 % scaling needs |
-| U10 | The panel stays a client of the same commands agents use | Existing repo rule: a QA and an agent must never get different results from one button | As decided |
-
-The icon prompt (U9) asked for a toolbar icon for "G9BrowserAgent" that reads at 16 px and looks
-good at 128 px: automation meeting a real browser (a cursor with a browser or tab shape, a stylised
-"G9BrowserAgent", or a pointer that doubles as a play or test glyph), no robot face and no gears; flat, geometric,
-two or three colours with deep indigo or violet (around `#4f46e5`) as the primary, on a transparent
-background; PNG at 16, 48 and 128 px plus a 512 px master, correct on light and dark toolbars.
-
-**3.2 additions** (the live view, repositories per project and site, the history report).
-
-- **The live view** (`panel/watch.html` + `watch.js`). A window of tiles, one per watched tab, each
-  drawing the daemon's screencast frames with the cursor interpolated from pointer samples (the same
-  code as the desktop's Watch: `panel/track.js` is `desktop/renderer/lib/track.js`, kept identical by
-  `panel.test.mjs`). It connects to the daemon ITSELF as a `viewer` (DAEMON_PROTOCOL §1, §10) with the
-  address from `watchAddress`, because a service worker that sleeps cannot carry a frame stream; a
-  viewer may list and watch tabs and nothing else. Opened by the panel's **◉ Live view** / **◉ Watch**
-  (focused: the person's press) or by an agent's `browser_tabs action:"watch"` (unfocused, flashing,
-  with a panel toast naming the agent; `focus:true` brings it forward). One window at a time
-  (`storage.session g9:watchWindow`); a later request adds a tile (`watchAdd`), `on:false` removes it
-  (`closeWatch` → `watchRemove`). The daemon picks the NEWEST connected extension to show it and
-  tells the desktop (`watchRequest`), whose Watch view switches to that tab (`views/watch.js watchTab`).
-- **The Repository card** chooses the project (the daemon's own or any connected agent's: flowlib
-  `projects`, `project` on every op; a path the daemon does not know is refused) and the scope (all
-  flows or one site, by start URL). Its line adds approvals: newer in the repo (pull) or only here
-  (push). Pull and Push carry the approval sidecar (`lib/approved.js`, `lib/flowsync.js`; §9 3.2.0).
-- **⤓ History report** (`panel/report.js`): the run history of the flows the filter shows, as one
-  self-contained HTML file built as a DOM document (no HTML from strings) with the data as JSON inside.
-  Run history never goes into the repository; this is how it is shared.
-
-## 7. Testing
-
-Every harness uses a fresh temp `G9_HOME`, temp browser profiles and random ports in 18000–18999,
-never port 8765 (the owner's v1 bridge lives there), and ends with a leftover-process and temp-dir
-check. Headed windows, where a harness uses them at all, are created at −32000,−32000 without
-activation. Unset `ELECTRON_RUN_AS_NODE` in the shell before running (`env -u ELECTRON_RUN_AS_NODE …`):
-some agent hosts export it, and it turns `npx electron` into Node.
-
-**The release pipeline (3.1.0, `azure-pipelines.yml`).** Azure DevOps is the source of truth; GitHub is
-a mirror. Stages: **Validate** (Windows: `check.mjs --all`, every offline check including the live
-`live:` unit tests on the hosted Edge; Linux and macOS: the portable unit suites, self-test, extension
-suite and desktop suite, with `G9_UNIT_NO_BROWSER=1`), **Package** (on each system: build the
-packages, build the same source as an older version, and run `desktop/test/update-e2e.mjs` from the
-older to the new — Windows and Linux through the local feed's full scenario set, macOS the manual
-notice), **Release** (all packages together: `verify-artifacts --expect win,mac,linux`,
-`SHA256SUMS.txt`, the release notes from this guide's change-log entry), and only on `main`
-**Publish** (tag `v<version>` in Azure, mirror to GitHub, create the GitHub Release as a draft,
-upload and verify every asset's size and SHA-256, publish, then check that `/releases/latest` and
-the `latest*.yml` files name this version). A run on any other branch stops after Release.
-
-### 7.0 Choosing what to run (since 3.0.1)
-
-Run what the change needs, not everything. Measured on the owner's machine on 2026-09-25 (20
-threads):
-
-| Tier | Command | Time | When |
-|---|---|---|---|
-| What changed | `npm run check` (`node setup/check.mjs`) | a docs edit ~0.2 s; a panel change ~20 s; a shared-module change up to ~2.5 min | after every change, while working |
-| Every offline check | `npm run check:all` | **142 s** (4 at a time; the same checks one after another take ~300 s: unit 240 s, of which interaction 141 s, self-test 10 s, extension suite 30 s, panel render 15 s) | before handing over a change that touched several areas |
-| Live suites | `node setup/check.mjs --live`, or `npm run test:engine2` (~5.5 min) / `npm run test:live` (~3.5 min) | ~9 min together | when `check` names them: input, perception, launching, the seam, the suites' own pages. Before a release |
-| Release | `npm run check:release`, then `cd desktop && npm run build:win && npm run test:packaged` | ~12 min, plus the build | a build the owner will install, or a change in `desktop/` |
-| Measurement | `stealthtest`, `matrix`, `bench`, `endurance` | minutes to hours | only when the change is about what they measure |
-
-How `check.mjs` decides (`setup/check-plan.mjs`): a check runs when a changed file is among the files
-it imports, followed transitively, plus file names in its string literals (tests load modules
-through helpers such as `extUrl('tools/interact.js')`), plus the globs it reads or spawns, listed by
-hand (`reads`: the seam suite's source scan, the panel suite's text reads, the self-test's spawned
-daemon). This over-approximates, which only runs a check too many. A changed file no check
-reaches runs **every** offline check. Files nothing automated covers (PowerShell, the measurement
-harnesses, templates) are named in `NO_CHECK` with the reason, and the run says so. Markdown counts only
-for the checks that read it: the link check (`setup/doclinks.mjs`), and the panel suite for
-ARCHITECTURE_V2.md. `setup/unit/check.test.mjs` keeps this honest. It fails when a unit suite has no
-check, and when a tracked file is reached by nothing and not named in NO_CHECK (or FULL_RUN, the unit
-runner). While checks run, a line every 15 s names each running check, its time and its PASS count,
-and flags one silent for 90 s, so a slow check and a stuck one look different. `unittest.mjs` prints
-the same kind of line for a suite running past 15 s.
-
-Why this exists: the v3 task took about 5 hours. About 37 minutes of that was tests; the rest was
-sub-agents writing the change. For a small change, though, the full battery was the whole wait:
-about 4 min of unit suites, 9 min of live suites and an installer build, for a README edit or an
-icon. The interaction suite is slow on purpose: its tests wait on real, human-paced timers and
-real deadlines (the slowest, a slow server against `goto`'s deadline, takes 21 s). Faking the clock
-would test less, so it runs in parallel with the rest instead.
-
-| Command | What it covers | Latest recorded (marked 3.0.0: 2026-09-25, on the 3.0.0 tree; marked 2.0.2: 2026-09-24; the rest 2026-09-23, on 2.0.1 — the final pass) |
-|---|---|---|
-| `node setup/unittest.mjs` | every `setup/unit/*.test.mjs` in its own process (suites stub `chrome` before importing, and `platform.js` chooses at load). `G9_UNIT_NO_BROWSER=1` skips the `live:` tests; a filter argument runs matching files only. | **690 passed, 15 suites** (3.2.0, 2026-09-26, through `check.mjs --release`; 656 in 12 on the local 3.1.0 build; 651 on 3.0.1, three runs; 638 in 11 on 3.0.0; 620 three times in a row on 2.0.2). One after another: 240 s, interaction 141 s of it |
-| · `daemon.test.mjs` | registry, router, handles/rewrites, ownership, queues, halts, D-c parking, settings, scheduler, storage, evidence, handoff helpers, the desktop timeout table cross-check, launched-engine watch ordering; (v3) environmentHosts/projectLabel, the `{type:"projects"}` push (after each welcome, coalesced on agent connect/disconnect), agent rows with project and current tab; (3.2) libraries per project (a stranger path refused, an approval written where the flow is), the viewer role (lists and watches, refused everything else), an agent's `watch` reaching the extension and the desktop | 102 (3.1.0; 100 on 3.0.0) |
-| · `desktop.test.mjs` | runs `desktop/test/run.mjs` without `ELECTRON_RUN_AS_NODE`; SKIPs when `desktop/node_modules` is absent | 181 |
-| · `engine.test.mjs` | pipe framing, launch args and refusals, CfT zip/lock/versions, profiles, find; `live:` Edge, system Chrome and cached CfT headless (D-a webdriver per level, the headless screen with its taskbar) | 56 |
-| · `humanize.test.mjs` | determinism, bounds over 2000 random plans, every planner, calibration round trip | 51 |
-| · `interaction.test.mjs` | the witness expression in `node:vm`, delivery states, re-timing, hidden checks, dispatcher timing (80 % rule), levels; (3.2) a screencast asked again while the page is between documents | 78 (3.1.0) |
-| · `panel.test.mjs` | panel/welcome source checks, every §13 command, transport with fake socket/fetch/clock; (v3) no Attach button and Record from now, the three auto-attach settings, the blocked toast above the tab bar and agent rows, the no-HTML-from-strings scan (and http(s)-only links with `noopener noreferrer`), the pure helpers (flow filter and run scope, issue filter, evidence chips, `NO_SUITE`/`NO_SITE`), a lost daemon link forgetting project sites and blocked alerts; (3.2) the new §13 rows, `watch.js` against `watch.html`, `track.js` equal to the desktop's, the repository and report helpers | 84 (3.1.0; 82 on 3.0.0) |
-| · `platform-cdp.test.mjs` | registration, sessions, held targets, F1, tabs, cookies, downloads attribution; `live:` headless Edge | 34 |
-| · `seam.test.mjs` | R2 source scan, no top-level await, Node smoke through platform-cdp, `sw.js` boot and its panel and daemon commands over a stubbed `chrome` — since 2.0.3 also the popout's two callers (the panel's window focused and not buried, an agent's unfocused) and its default geometry; since 3.0.0 the auto-attach modes and their migration, Project sites attaching only project tabs, `focusTab` under Stop, `recordNow`, `attachedSince`, and the blocked-agent bookkeeping (set only by a relayed hidden refusal; cleared when shown, reached, popped out, disconnected or closed) | 16 (3.0.0: the v3 checks sit inside the existing tests) |
-| · `world.test.mjs` | isolated world guard and invalidation over a vm-based fake browser | 26 |
-| · `version.test.mjs` | one version in package.json, manifest, desktop, `lib/version.mjs` — compared, never pinned | 8 (3.0.0; 7 on 2.0.1) |
-| · `check.test.mjs` | (3.0.1) `setup/check-plan.mjs` and `setup/doclinks.mjs` on the real repository: globs, the import graph through test helpers, docs-only / panel / input / unknown / NO_CHECK / live-only changes, `--all`, every unit suite has a check, every tracked file is reached or named, the estimate, GitHub slugs and broken links, `check.mjs --plan` running nothing | 13 (3.0.1) |
-| · `sites.test.mjs` | (v3) `extension/lib/sites.js`: siteOf (origin, none for opaque), parseDomain, hostMatches (exact host or subdomain, port rules, http(s) only), displayUrl, and a purity scan (rule R2) | 7 (3.0.0) |
-| · `mcp-http.test.mjs` | (3.2) `mcp/http.mjs` over a real HTTP server with fake daemon links: the constant-time token compare, 401 (with `WWW-Authenticate`) and 403 before any session exists, initialize → session → tools/list and tools/call (a tool failure is `isError`), two sessions are two agents, a batch, 400/404/DELETE and the close reason the daemon logs, 405/415/parse error, `/healthz`, a prefixed path, idle close and least-recently-used eviction, `main` refusing a network address without a strong token | 8 (3.2.0) |
-| · `docker.test.mjs` | (3.2) `docker/` read as files: every COPY source exists and the base is pinned by digest; compose publishes only on 127.0.0.1, hardens the desktop, hides the apps panel, requires a distinct token per node, one data folder per node; the s6 services; the stop order and the TERM trap; the autostart refreshed from the image; the cached service worker cleared on a changed extension; the autostart loads the extension without the debugger bar; scripts have a shebang and LF | 6 (3.2.0) |
-| · `runtime.test.mjs` | (3.1.0) `lib/runtime.mjs`: an AppImage recognised only when this executable runs inside `$APPDIR`; `scriptCommand` (node in a checkout, the executable as Node when installed, the .AppImage file plus bootstrap from an AppImage); `installId`; `cleanChildEnv` (a browser never inherits `ELECTRON_RUN_AS_NODE` or a path into the AppImage mount); `ensureBootstrap` | 5 (3.2.0) |
-| `node setup/selftest.mjs` | a real daemon, two real shims (two agents), a fake extension over a real WebSocket: /health, Origin rule and version refusal, status composition, relay and id rewriting, ownership, queues, Stop from panel and desktop, extension requests/watch/update, dialogs, delivery tags, disconnects, D-c reconnect, protocol robustness, the v1 forwarder, shim auto-start, a v1 bridge named, idle exit, escaping in injected code | **136/136** (3.0.0) |
-| `node setup/extensiontest.mjs` | extension modules through the real seam over an asynchronous `chrome` stub with a tab/window model; recording, replay, network, downloads, video (write-chain deadlock as behaviour), tab resolution, legacy cleanup, flow library, `/health` CORS, one daemon port, version skew, runner selection; fixture `setup/fixtures/tasks-browse-and-open.flow.json` (EXT-16); (v3) the issue index's severity/tags/site/evidence following the attachments, the one-time serialized completion of a pre-v3 index, `recUpdate` storing TC ids and only an http(s) start URL, an environment indexed only as a name; (3.2) push → sidecar → pull on another machine, no duplicates on a second pull, the later approval wins, local baselines kept without a sidecar, the approve listener, `import_spec`/`export_spec` with the sidecar, site filters | **88/88** (3.1.0; 82 on 3.0.0) |
-| `cd desktop && node test/run.mjs` / `node test/daemon-contract.mjs` / `npm run build:win` + `npm run test:packaged` / `npm run test:render` | renderer in a fake DOM, main process against a fake Electron API, updater/policies/registration with fakes (never the real registry or configs); the real daemon's admin contract; the built `win-unpacked` with no `node` on PATH (shim starts the packaged daemon); the real window off-screen | **14/14 files (3.0.0; 22.6 s on 2.0.1); contract 15/15 (2.0.1); build OK (`G9-Setup-3.0.0.exe`, 103,620,667 bytes, 2026-09-25, unsigned, `resources/app-update.yml` present, payload identical to the repository); packaged 7/7 (3.0.0); render check PASS (2.0.1)** — 4 scenarios (empty and populated × dark and light), 23 pictures per populated run, 171 window samples in the last one, 0 ever on screen, 0 ever in the foreground |
-| `node setup/engine2-livetest.mjs [--only …]` | Engine 2 through the product path (daemon + shims + headless Edge), every check against what the page, server or disk saw: tabs, snapshot, interact at three levels, frames, console, inspect, screenshots, emulate, dialogs, downloads (sha256), popups, HAR, recording/replay, video, agents/ownership, reads during actions, slots, 4 parallel contexts, watch, halt, handoff (fake Engine 1 payload), stealth, locale persona, downloads hub, stop | **373 passed, 0 failed** (3.2.0: 330 s) · 372 (3.1.0: 328 s, with the new `viewer` section; 3.0.0: 366, 327 s; 2.0.3: 322 s; 2.0.2: 325 s; on 2.0.1: 330 s) |
-| `node setup/isolated-livetest.mjs` | Engine 1 in a real headless browser: private daemon, temp profile, extension copy with `dev-daemon.json` and a tripwire in place of its built-in default port; runs `setup/livetest.mjs` (27 sections: tabs, snapshot, levels, hidden tabs, witness, scroll settle, stealth screenshots, recording, regression memory, issue video, watch, cross-origin frame, popout, handoff, auto-attach in its three settings, version/welcome, Stop, main-world diff) and renders the panel. `G9_BROWSER` picks Chrome/CfT; `G9_LIVE_SECTIONS` narrows | **212 passed, 0 failed** on Edge (3.2.0, 223 s) · 202 on Edge (3.1.0, with section 28, the live view; daemon, extension and shim all reporting 3.1.0; 198 on 3.0.0; 196 on 2.0.2 and 2.0.3) **and 196 passed, 0 failed on system Chrome 153.0.8010.53** (2.0.1, `G9_BROWSER=chrome`), each with the harness checks (tripwire 0 hits, profile never signed in); CfT sections 12+16 ×20: 20/20 (earlier round) |
-| `node setup/stealthtest.mjs [--matrix] [--local-only] [--configs …] [--repeat N]` | the pre-suite gate ([docs/STEALTH.md](docs/STEALTH.md), "Running the self-test"): local detector page (webdriver, Runtime probe, main-world globals/nodes/calls, listener stacks, untrusted events, cross-site frame, popup, worker, read-tool sweep, press/typing/wheel timing, screen, locale, EME, tabs at end, profile sign-in) + public pages (`stealth-pages.json`); human-level controls must be detected | 2026-09-23, both runs: **0 G9BrowserAgent leaks in every stealth configuration**, both human controls detected. Local page, final tree, 7 configurations: **edge-headed-stealth UNDETECTED**; the rest detected only by browser-inherent signals (the HeadlessChrome UA; CfT's missing Widevine). With the public pages (one full matrix): headed Edge stealth flagged by pixelscan alone (“Automated behavior detected”) and passed by sannysoft, creepjs, browserscan, fingerprint-bot-detection and rebrowser; headed CfT stealth flagged by rebrowser (its brand) alone; every headless stealth run flagged by sannysoft, creepjs, browserscan, pixelscan and fingerprint-bot-detection. Exit 1 by design while headless is detectable |
-| `node setup/matrix.mjs` | P8 background-state matrix, Engine 1 (real extension) and Engine 2, per state: does input/screenshot/screencast reach the page, and does G9BrowserAgent's report agree | **exit 0, every cell agrees** (2026-09-23, the full default set: Engine 1 × Edge and Chrome × active/background/minimized/offscreen/hidemid/hidemidheaded, with and without the occlusion switch, and Engine 2 × active/background/popup/minimized/offscreen). The partial-delivery cells report themselves as partial and match the page |
-| `node setup/bench.mjs` / `node setup/endurance.mjs --minutes N` | parallelism (1–24 contexts, CPU/RAM per process tree, per-step latency, maxParallel rule) / the flow in a loop with memory and listener sampling after `gc()` | **2026-09-23: 0 failures at every level.** Bench 1/4/8/16 contexts × 5 iterations, flow p50/p95 11,599/12,211 → 12,668/14,233 ms, recommendation maxParallel 8; endurance 10 min, 93 iterations, 0 failures, daemon +0.39 MB/min, browser +1.79 MB/min, listeners flat. Full tables in §9 2.0.1 |
-| `node setup/panel-render.mjs --out <dir>` | (v3) a dev harness, not a suite: the panel served over local http with a stubbed `chrome` and realistic fixtures (three agents in two projects, flows on three sites, issues with evidence, a blocked agent, a malformed stored flow, markup in titles), rendered by headless Edge at 360 and 1000 px, light and dark. Fails on a page error, console error, dialog, horizontal overflow at 360 px, fixture text turned into markup, `[object Object]` or `NaN` on screen, the toast not leaving on `agentUnblocked`, the malformed flow not opening, or ArrowLeft switching Auto-attach | **PASS, 26 pictures** (3.0.0) |
-| `node setup/check.mjs [--all] [--live] [--release] [--plan] [--since ref] [--files …]` | (3.0.1) runs the checks above that the changed files reach, 4 at a time, longest first; live suites one at a time after them and only when asked; progress every 15 s; full output in a temp log (§7.0) | `--all`: **16/16 checks in 142 s**, three runs (3.0.1) |
-| `node setup/doclinks.mjs [files]` | (3.0.1) every relative link and `#anchor` in the Markdown files git knows, with GitHub slugs | 14 files, 0 broken (3.0.1) |
-| `node setup/livetest.mjs` by hand | against your own daemon and browser (`G9_PORT=…`); without the `G9_LIVE_*` variables the browser-level checks SKIP | — |
-
-`setup/testpage.html` + `serve.mjs` keep v1's deliberate defects (2 load-time console errors + an
-uncaught `ReferenceError`, a 404, a broken image, an unlabelled password input, 2400 px overflow, a
-duplicate `id`, a transparent overlay over a button, a login form `admin`/`g9secret`) and `/hang`,
-`/slow?ms=`; v2 added a runaway button, a pointerdown-cancelling page, popups, cross-origin frames
-(`crossframe.html`) and the stealth page (`fixtures/stealth-local.html`).
-
-> **The tool-count assertion (`=== 15`) will fail when you add a tool.** That is intentional — it forces
-> this file and the README to be updated too.
-
-> **Run the live suites before shipping anything that touches perception, input, launching or the
-> seam.** Every v2 live round found defects the unit suites could not see (§9 v2.0.0): the popup wedge,
-> the sign-in, the witness timing and the CfT frame rate were all invisible to a source read.
-
----
-
-## 8. Known gaps and deliberate omissions
-
-Re-audited 2026-09-22 against the live measurements and the fixers' open lists. Nothing here is fixed
-by being written down.
-
-### 8.1 Detectability (stealth)
-
-| Gap | Evidence | Status |
-|---|---|---|
-| Headless is detected by its user agent (`HeadlessChrome` in the UA string; userAgentData brands were already real on Edge 154 / Chrome 155) | every headless stealth run until 3.4; public pages round 3: sannysoft (User Agent (Old), HEADCHR_UA, CHR_MEMORY), creepjs headless 67 %, browserscan "Robot", pixelscan, Fingerprint bot 3/3 | **(3.5) fixed at stealth**: headless stealth starts with the headed user agent of the same browser (`launch.js headedUserAgent`, a switch; measured page/iframe/worker/headers on Edge 154 and Chrome 155, brands untouched). Public pages not re-run; headless still differs otherwise (outer size, rendering). Use headed stealth for strict cases |
-| Headed Edge stealth: pixelscan "Automated behavior detected" | round 3: 4/4 via the harness (with and without interaction); headed Chrome passes 2/2; no field attributable | unexplained. The final local self-test is UNDETECTED; public pages were not re-run after the round-3 fixes |
-| Brand checks: rebrowser flags Edge ("no Google Chrome brand", a warning) and CfT ("Chrome for Testing") | round 3 | inherent to the binary |
-| `outerWidth/outerHeight` 0×0 at the load event (a CDP-class signal) | live round 2: Edge headless stealth 8/8, headed 5/8, CfT headless 0/8; live round 3: 0/54 local runs | launch warning and STEALTH.md still mention it; not attributable to G9BrowserAgent code |
-| Engine 1 debugger infobar: shorter viewport, two `resize` events per load in every tab | §2.4 | only a policy install (`ExtensionInstallForcelist`) or `--silent-debugger-extension-api` removes it; Engine 1 does "input rules only" at stealth; the panel's Stealth option says so |
-| Human-level full-page screenshots resize the viewport (a transient 1×1 the page can see) | live round 3: in 14/14 stealth-suite human controls, and 1/8 Engine 2 suite runs | deliberate at human (default level); disclosed in `pageSaw`; refused at stealth |
-| Context locale in another language than its profile | a per-tab override does not reach dedicated workers; the UA-override approach left the worker on the old language | refused at stealth, warned otherwise; use a profile whose persona has that locale |
-| A cross-site `window.open` popup's very first script can read the browser default locale | the locale is re-sent when its document commits; stealth popup-vs-top passed 2/2 but is timing-dependent | open |
-| Widevine absent below stealth (by design) and always on CfT (the binary) | round 3 EME probe | by design / inherent |
-| Humanize model limits | uniform ranges, one log-normal, one Bézier with at most one overshoot, white-noise tremor (not 8–12 Hz), 8–16 ms jittered sampling, no pointer-acceleration curve; US QWERTY only, no IME; notched wheel only; one dispatched event per frame (`getCoalescedEvents().length` 1, a weak CDP-class signal) | calibration narrows the gap, does not close it. Calibration bounds: settle rate a lower bound, typo rate an upper bound, the recorder's 16 ms throttle hides the mouse report rate, v1 recordings have no pointer data |
-| Coordinates are whole CSS pixels | `interact.js layoutViewport` passes no `dpr` to the planners | right only at 100 % display scaling; changing it touches replay determinism and unit baselines |
-| CfT's 10 fps root cause | ruled out: `--disable-gpu-vsync`, SkiaGraphite/TreesInViz off, restored tabs, and (2026-09-23) the pending Windows Firewall prompt for the new `chrome.exe` | workaround only (`--disable-frame-rate-limit`, CfT only). Engine 1 on a person's CfT is not given it: a humanized path reached the page as 4–5 mousemoves (Edge 17–23) |
-
-### 8.2 Engines, background states and delivery
-
-| Gap | Evidence | Status |
-|---|---|---|
-| Input to a hidden Engine 1 tab is refused | pointer/wheel do not arrive (physics); keys would arrive (10/10) but are refused by policy (b) | agent remedies in the message (focus, popout, handoff); allowing typing into an already-focused hidden field (option a) was not built |
-| A headed Engine 2 window that is minimized renders about 1 frame per 1.5 s | matrix: click delivered after 28–29 s, screenshots 33–46 s | warned in `browser_status` and the capture note; the fix is not minimizing, or headless |
-| A popped-out Engine 1 window renders only while it is on screen | on Windows a window that another window covers completely is occluded, and Chromium stops rendering it unless the `WindowOcclusionEnabled` policy is off; a minimized one always stops. Reported from real use before 2.0.3: the side panel's Pop out put the new window behind the person's maximized window, and the tab seemed to vanish | **fixed for the panel in 2.0.3** (the window is created focused and in front, smaller than the source, and the person's window is not raised over it). An agent's popout stays unfocused so the person keeps the keyboard, and can still open behind another window: its result reports `visible:false` and the remedy. Checked against a stubbed browser only (`seam.test.mjs`); no harness puts a window on screen |
-| Locked session, another virtual desktop | not measured — both would disrupt the owner's workstation (the Engine 2 phase, P2, asked for a locked-session run) | open |
-| A call that reaches its deadline may still be running | live round 1; `daemon/router.js`. **Fixed 2026-09-22:** the call is cancelled (an `AbortSignal` into `lib/humanize.js perform` on Engine 2, a `{type:'cancel'}` frame to the extension) and the tab's queue is held until it stops, up to 5 s; only if it does not stop does the answer say it may still be running. `browser_interact`'s deadline also grows with the text it types (450 ms per character), which is what used to make a long humanized type hit the deadline and keep typing into the next call's target. **(3.4)** A field incident on a browser node — an evaluate on a background tab hung 120 s, then even `close` timed out until the container restarted — led to the watchdog (§4.10): a call stuck in a CDP command is ended 1.5 s after its cancel and its tab recovered (detach + re-attach); every step of an attach is bounded; close/focus bypass the queue; the state chain cannot hold a reply | mitigated; a call stuck OUTSIDE a CDP command (a storage call that never returns) is answered and abandoned, but if it later resumes it could still send commands |
-| A per-agent halt does not interrupt an Engine 2 call already running | only the global halt is mirrored into launched engines. **Fixed 2026-09-22:** `router.cancelFor(agentId)` aborts that agent's running calls and sends `cancel` for relayed ones | closed |
-| A witness listener may stay armed after Stop | `cdp.send` refuses every command while halted, so the release waited for the 10-minute safety net (live round 2) | mitigated: `interact.js cleanupSend` ends and releases G9BrowserAgent's own witness on the live session after Stop, bounded at 2 s; only if that fails does it stay armed until the safety net. It lives in G9BrowserAgent's world and reacts only to trusted events |
-| D-c limits | after an extension reload/browser restart a tab that navigated during the gap loses its handle (checked by URL on purpose); two browsers sharing a copied profile share one `instanceId` (the newer wins; the other waits for Reconnect); parked 10 min | by design |
-| Handoff moves cookies + local/session storage only; the page reloads | IndexedDB, service-worker state and in-memory state do not travel (listed in every result); a recording's screenshot-baseline attachments are not copied when it is relayed to the launched store | by design (v2.0) |
-| Engine 1 downloads | attribution inferred (`exact`/`probable`/`unknown`) | inherent to `chrome.downloads`. (3.4) The daemon hashes the file at the browser's final path when it can read it (same machine); Engine 2 hashes from disk |
-| Smaller known limits | a prerender activation gives the tab a new handle; `tabs.remove` on a page with a `beforeunload` prompt can re-register it under a new handle; netpin's HAR entry stays consumed when a fulfil fails and the request then goes to the live server (it is put back only when the request was cancelled); `verifiedContextFor` checks then uses a context in two commands (a cross-process navigation exactly between them is not excluded); `select` at stealth untested against a headed real popup | open, recorded |
-| Ref generations are not enforced | §4.2. **Fixed 2026-09-22 (EXT-03):** ref numbers are never reused on a page (a snapshot continues the page's numbering) and the last four snapshots each caller took stay resolvable (16 per page in all; per caller since live round 4), so a ref always names the element ITS snapshot showed — another agent's snapshot cannot renumber yours. A ref from an evicted snapshot, another page or a removed element is refused | closed |
-| Engine 1 downloads were attributed to a watched tab against contrary evidence | a download whose referrer origin belongs to no watched tab was claimed by the single watcher, and two tabs that had both requested the URL gave a false `exact`. **Fixed 2026-09-22:** `exact` needs exactly one watched tab that requested that URL since its own watch began; origin evidence (referrer, blob creator) is matched against the tab, its cross-origin frames and the tabs it opened, and evidence pointing elsewhere gives `unknown` instead of a time-based guess | closed |
-| Calibrated profiles from a launched engine are not installed into the extension's store | no daemon → extension message for it | open |
-| CfT-only flakes in live round 3: popout listed an empty title (1 in 11); an identical second replay failed (1 in 14, cause not captured) | mitigations (popout waits for title + renderer; snapshot re-asks on a root-only tree); 20/20 clean runs after them — also ≈15 % / 23 % likely by chance at those rates | not proven fixed; replay flake cause unknown |
-| Extension reload on Chrome/CfT | with `--load-extension` on CfT, `chrome.runtime.reload()` left the extension disabled (`DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION`); with CDP `Extensions.loadUnpacked` the full suite passed (branded Chrome 7/7). Branded Chrome 153 ignores `--load-extension`. A person's Developer-mode "Load unpacked" followed by the desktop's reload was not measured on Chrome | open on Chrome; Edge reloads work (5 per isolated run) |
-
-### 8.3 Product, installer, measurement coverage
-
-- **Installer and updates (3.1.0).** No package is signed (SmartScreen and Gatekeeper warn; macOS and
-  the .deb update by hand, §9 3.1.0). The update is tested end to end with real packages on Windows,
-  macOS and Linux (`desktop/test/update-e2e.mjs`, in the pipeline for every build) and against the
-  published GitHub release. Not exercised: an install into the default Windows folder on the owner's
-  machine, the real UAC prompt, SmartScreen and Gatekeeper themselves (a CI download carries no
-  quarantine mark), a .deb upgrade, and installing an update while AI clients run shims as the app's
-  executable — the installer may close those shims mid-session and a shim may respawn the old daemon
-  while files are replaced (design-level, not fixed). `docs/INSTALL.md` is the operator guide; policies are also applied and documented by the
-  desktop (`desktop/README.md`, `lib/policies.mjs`); `BackgroundTabFreezingEnabled` is read by Chrome only from
-  155 (an unknown name is ignored).
-- **maxParallel default is 8.** Live round 3's data put the rule at 12 on this machine class (§9
-  v2.0.0); the default was not changed.
-- **Not measured:** an 8-hour endurance run (only 10-minute runs), the live matrices on macOS/Linux
-  (3.1.0 runs the portable suites, the desktop suite and the update test there, not the live
-  browser matrices, bench, endurance or stealth), the `HTTPS_PROXY` tunnel, zip64, two real processes racing one CfT install, new
-  headed Engine 2 windows copying bounds, headed CfT after the round-3 fixes, a full clone + `install.ps1`
-  on another directory (EXT-16's last criterion).
-- **Re-run on the 2.0.1 tree (2026-09-23, the final pass):** every suite. Unit, self-test, extension, desktop
-  (files, contract, packaged, render), Engine 2 live, isolated Engine 1 live on Edge and Chrome, the
-  stealth matrix including the public pages, the background-state matrix, bench and a 10-minute
-  endurance run. Numbers in the §9 2.0.1 entry. **Re-run on 2.0.2 (2026-09-24):** unit, self-test,
-  extension, desktop files, the packaged build, Engine 2 live and isolated Engine 1 live on Edge (§7).
-  2.0.3 changed only the popout; its checks are in the seam suite. **Re-run on 3.0.0 (2026-09-25):**
-  unit, self-test, extension, desktop files, the packaged build, Engine 2 live, isolated Engine 1 live
-  on Edge, and the new panel render harness. Not re-run on 3.0.0: the daemon contract, the desktop
-  render check, isolated Engine 1 on Chrome, the stealth and background-state matrices, bench and
-  endurance — 3.0.0 changed no launch switch, stealth rule, input path or desktop code, only the side
-  panel and what the daemon and the extension tell it.
-- **The v3 panel (3.0.0).** Checked by source scans, the seam and extension suites, the isolated live
-  test's panel section and `setup/panel-render.mjs` (a stubbed `chrome`, looked at in pictures). Not
-  checked: a screen reader, high-contrast or forced-colors mode, right-to-left page titles, and a
-  real Windows desktop with the panel detached. **Project sites** depends on the connected agents'
-  `g9.project.json` environments; with no agent connected it attaches nothing, which the panel says.
-- **The icon (3.5; "Human Wave" since 3.6.0).** One design, drawn in code by `desktop/lib/icon.mjs` for the extension
-  (`setup/make-icons.mjs` writes the PNGs; the panel suite checks them pixel for pixel), the app, the
-  installer and the tray; looked at in pictures at 16–128 px on light and dark backgrounds, not in a
-  real toolbar here (the harnesses are headless). Before 3.5: the extension's icons came from the owner's artwork through
-  `setup/make-icons.ps1`; the source PNG is not in the repository (keep it to regenerate). The 16 px
-  size is a crop, the browser window with "G9BrowserAgent", because the whole drawing is a blur at 16 px; not
-  looked at in a real toolbar here (the harnesses are headless). The desktop app's icons (tray,
-  window, installer) are still drawn in code by `desktop/lib/icon.mjs`, coloured by state.
-- **The live view (3.2).** View only by design: nothing reaches the page from it. The daemon shows an
-  agent's `watch` in the NEWEST connected extension; with two browsers connected, the other gets
-  nothing (the agent can say which tab, not which browser). The window's placement is Chromium's
-  (no size or position is asked), and an unfocused window relies on `drawAttention` to be noticed;
-  neither was seen on a real desktop here (the harnesses are headless). Frames arrive at the rate the
-  tab paints, so an idle page shows IDLE, not a frozen LIVE. The desktop's Watch view shows one tab: an
-  agent's request replaces what it was showing.
-- **Approvals in the repository (3.2).** The later human approval wins (`approvedAt`), which is a
-  rule, not a merge: two people approving different runs on two machines keep the later one's known
-  world only. Baseline screenshots are committed as PNG (a viewport picture per screenshot check).
-  Nothing is written for a flow that is not in a library yet — push it first; the approval result says
-  so (`repo.written:false`).
-- **What `check.mjs` does not know (3.0.1).** It maps a change to checks by the files each check
-  imports or reads, not by behaviour. A change that alters behaviour only through data a check never
-  loads, or through the browser (Chromium, Edge) itself, is not detected — the live suites and the
-  matrices are for that. Its guard test only keeps every tracked file reachable or named; it cannot
-  prove the `reads` lists complete.
-- **Version rule.** The owner's standing rule is "bump on every change". 2.0.0 was released under a
-  fixed-2.0.0 contract; the first change after it — the 40 review fixes and the final pass — is
-  **2.0.1**, then **2.0.2** (three flaky-test defects and the close budget), **2.0.3** (the
-  popout) and **3.0.0** (the side panel, U1–U10 in §6.10; a major bump because the panel, the
-  auto-attach setting and the issue index changed shape — a 3.x extension and a 2.x daemon still
-  connect to each other), **3.0.1**, **3.0.2** and **3.1.0** (packages for three systems and updates
-  from the official releases). Since 3.1.0 a version is released by merging to `main`: the pipeline
-  tags it and publishes it, and refuses a tag that already names another commit. No test pins a literal version any more: `version.test.mjs`, `panel.test.mjs`,
-  `desktop/test/static.test.mjs` and `desktop/test/smoke.test.mjs` all compare the files with each
-  other and with `lib/version.mjs`, so a bump is one edit in each of four JSON files: `package.json`,
-  `extension/manifest.json`, `desktop/package.json` and `desktop/package-lock.json` (the lock file is
-  compared too, since `npm ci` in `desktop/` installs from it).
-- **Desktop duplication.** The per-call timeout table is copied into `desktop/lib/daemon-client.mjs`
-  (the packaged app cannot import the repo's `lib/`); `daemon.test.mjs` checks the copy never ends a
-  call before the daemon does.
-
-### 8.4 Platform boundaries and things not built
-
-| Boundary | What can and cannot change |
-|---|---|
-| Restricted `chrome.debugger` domains (Engine 1) | No `Browser` domain, no `HeapProfiler`, no `chrome://`/store/other-extension pages. Engine 2 has full CDP; a task needing more moves there (handoff). |
-| Native dialogs, desktop input, general filesystem | Tools operate on pages. The optional real-cursor "showroom" driver is not built (below). |
-| Person's own profile in Engine 2 | Impossible by design (Chrome 136 rule, App-Bound Encryption); Engine 2 profiles are per machine (a copied profile loses its cookies). |
-| Browser/enterprise policy | Policy can deny debugger attachment; changing code does not grant an exemption. |
-| Finite capture/history | Buffers are bounded; uncaptured requests cannot be recovered by a larger buffer. |
-| (3.2) The browser node in a container | Chromium runs `--no-sandbox` (no user namespaces; the container is the sandbox), without a GPU (software rendering: WebGL reports it), on Linux, on a datacentre address. None of that was measured against detectors (the stealth matrix of §7 is Windows). Sites that forbid automation — Instagram among them — still forbid it; the node does not change a site's terms. |
-| (3.2) Engine 1's storage on the browser node | Chromium installs a `--load-extension` extension again on every browser start and wipes its storage. Measured: a new `installedAt` at each start; every `onInstalled` is `install`. So recordings, issues and settings kept in the extension are gone after a restart. The daemon's data (`/config/g9`: flow libraries, the launched store, runs) stays. A policy install (`ExtensionInstallForcelist` with a signed CRX and an update URL) would keep the storage; it is not built. Until then, push flows to a repository library, or record on Engine 2. |
-
-**Not implemented:** full heap snapshots, Lighthouse, Firefox/Safari, desktop/audio recording,
-vendor-specific Jira/Azure/Linear clients, IndexedDB transfer on handoff, the showroom driver and the
-spikes below, a
-published extension (store or forcelist CRX). Local-adversary hardening remains outside the deployment
-model (§5).
-
-**Described, never run.** Each is optional and off the critical path; none blocks anything.
-
-- **The showroom driver (real OS cursor).** Only for demos or a rendering bug that needs the real
-  cursor: humanize plans dispatched by a small native driver (`SendInput` through a Node addon or a
-  small C# helper) on a dedicated desktop — a VM, Windows Sandbox or a QA PC with autologon and `tscon`
-  — never on a person's own desktop (§2.8.5). Same path generator, same profiles; the dispatcher's
-  interface (`perform(tabId, plan)` in `extension/lib/humanize.js`) leaves room for it without touching
-  `extension/humanize/`.
-- **`tabCapture` keep-alive for Engine 1.** An active tab capture prevents `WasHidden` (the capturer
-  count), so a captured background tab may stay rendered and accept input. It needs a user gesture,
-  shows the "sharing" indicator, and is unproven for minimized windows. A two-day spike; R5 keeps it out
-  of the foundation.
-- **A second virtual desktop for popped-out windows.** With `WindowOcclusionEnabled=0` the tracker is
-  off, so a non-minimized window on another virtual desktop should keep rendering. A one-day spike on
-  the matrix machine.
-- **Playwright as the launch/transport adapter** for Engine 2 instead of `engine/launch.js` and
-  `pipe-cdp.js`: allowed only in `desktop/` (D11), and only if the zero-dependency implementation proved
-  inadequate. It has not.
-- **The fork spike (D1).** Two weeks, one engineer: build Chromium on a build machine; apply one small
-  patch (a cursor overlay in the compositor); move to the next milestone, rebase and rebuild; produce a
-  signed installer and install it on one QA machine — recording the wall-clock time of each step, the
-  size of the toolchain and the conflicts met. The rule agreed with the owner: if all four steps were
-  comfortable, a fork is realistic for this team; if any was painful, D1 stands. Everything v2 built
-  (daemon, CDP transport, humanize, evidence) would be reused unchanged, because a fork is still driven
-  over CDP.
-
-### 8.5 The v1 backlog (EXT-01 … EXT-17)
-
-A capability audit of v1.7.21 (2026-09-12, temporary headless Edge 152 profile) produced seventeen
-work items; the code and the tests cite them by number. The v2 phases absorbed them (§9, the v2.0.0
-entry). An item counts as done only when every one of its acceptance criteria has evidence, so none is
-checked off. Status as of 2026-09-22 (v2.0.0); re-checked on 2026-09-25, and no release since changed
-any item's status.
-
-| ID | Work | Status | What remains |
-|---|---|---|---|
-| EXT-01 | Repair input-delivery verification | **Partly done** — the defect is fixed and verified live. The witness is armed in G9BrowserAgent's isolated world before dispatch, hears trusted events only, is timed from the end of dispatch, and results carry `delivery`; `not-delivered`, `missed` and `partial` are errors (§4.3a) | The injected-checker-error and navigation-during-click cases are proven against the `node:vm` fake browser only; a frame removed mid-operation has no test; after Stop a witness can stay armed until its safety ceiling (mitigated, §8.2) |
-| EXT-02 | Replace unsupported download tracking | **Partly done** — `chrome.downloads` on Engine 1 (attribution `exact`/`probable`/`unknown`, never guessed), `Browser.setDownloadBehavior` plus a size/sha256/magic-bytes check from disk on Engine 2 | Live-verified on Engine 2 only; cancelled or interrupted transfers, repeated file names and concurrent unrelated downloads not exercised live |
-| EXT-03 | Enforce snapshot generation and frame identity | **Done for renumbering** (2026-09-22): ref numbers are never reused on a page and each caller's last four snapshots stay resolvable (§4.2) | Child-session node identity |
-| EXT-04 | Align screenshot retry and request deadlines | **Done (3.4)** — deadlines follow the call (120 s floor), a stalled capture names its cause, a call that reaches its deadline is cancelled and its tab's queue held until it stops; the capture's two attempts are budgeted from the call's time left (`caller.deadlineAt`, `capture.js captureBudgets`), and when both stall the call ends with the cause before its deadline; a call stuck in a CDP command is ended by the watchdog (§4.10); the relay-timeout text names what happened, not a dialog; tests: both attempts stalling (seam), a late reply after the grace (daemon) | — (a call stuck outside any CDP command is the §8.2 residue, not a deadline-alignment item) |
-| EXT-05 | Complete cross-origin frame routing and lifecycle | **Partly done** — snapshot, typing and clicking inside an out-of-process frame verified live; frames listed with `crossProcess`; Engine 2 holds every child target until the persona reaches it | The operation-by-operation coverage matrix; the recorder does not arm cross-origin frames that attach after recording starts; element screenshots in frames, nested/transformed frames, frame navigation, removal and reinsertion |
-| EXT-06 | Extend closed Shadow DOM locator and recorder support | **Open** — locators and the recorder still rely on `element.shadowRoot` | Everything; no test covers a closed root |
-| EXT-07 | Establish background-operation support by experiment | **Partly done** — `setup/matrix.mjs` measured headless and off-screen/minimized headed windows on both engines; every cell agrees with the page (§8.2) | A locked session and another virtual desktop; separate key, drag and DOM-read columns; headed CfT after the round-3 fixes |
-| EXT-08 | Improve screenshot resolution, regions and incremental capture | **Open** — captures still scale by `min(1, 2000/width, 8000/height)`; v2 changed only how a capture is taken at the human levels | Resolution, region, tiled and file-backed options |
-| EXT-09 | Improve video capture state, duration and export | **Partly done** — one shared screencast per tab, write-before-ack, the pointer track, `live`/`idle`/`hidden` watch status, capped run spools, WebM export in the desktop | The issue video keeps v1's 600-frame / 40 MiB caps and reports no recording state; its pointer track does not survive a worker restart; the export is checked for format only; `report.html` has no frame player |
-| EXT-10 | Add bounded, pageable and exportable evidence | **Open** — console (500), network (400) and text-body (512 KB) caps unchanged | Cursor-based network reads, chunked export, binary artifact files |
-| EXT-11 | Make HAR matching and replay completeness explicit | **Open** — matching unchanged (method, origin/path, query keys); pin state is consistent under parallel requests and Stop | A HAR entry is still used up when its fulfil fails |
-| EXT-12 | Expand storage inspection with bounded reads | **Open** — IndexedDB/CacheStorage names only; reads moved to the isolated world; cookies unscoped and whole | Bounded IndexedDB and Cache reads |
-| EXT-13 | Verify version capabilities and worker recovery | **Partly done** — `minimum_chrome_version` 125; versions, `versionMismatch` and a `capabilities` block in `browser_status`; D-c resume across a worker restart or reload | The probed per-feature capability set; a real MV3 worker restart measured in a browser; `chrome.runtime.reload()` on CfT with `--load-extension` (§8.2) |
-| EXT-14 | Improve multi-client bridge routing and ownership | **Superseded** by the daemon (D5, §4.10) | A call that times out while its engine still runs it can overlap the next queued call on that tab (mitigated, §8.2) |
-| EXT-15 | Expose and improve Playwright export fidelity | **Open** — `export_test` generates Playwright code as in v1 | An export coverage report and executed-export fixtures |
-| EXT-16 | Make the regression suite portable and meaningful | **Partly done** — the fixture is in the repository and the suite passed from a copy outside the checkout; real-extension coverage through `setup/isolated-livetest.mjs` | A full clone plus `install.ps1` in another directory; no real-extension download case |
-| EXT-17 | Synchronize runtime guidance and capability reporting | **Partly done** — `mcp/tools.js` and the error texts describe measured behaviour and name the agent's remedy; (3.4) the relay-timeout text no longer guesses a dialog, and `browser_status` reports a tab's slow CDP commands (`debugger`) | The probed capability model (EXT-13) |
-
-### 8.6 Owner decisions still open
-
-Recorded on 2026-09-25; none blocks a release.
-
-1. **Primary browser, Edge or Chrome.** v2 was built and measured mostly on Edge 153; `defaultBrowser`
-   is `auto` (the pinned CfT if installed, else Edge, else Chrome). Branded Chrome 153 ignores
-   `--load-extension`, and CfT's brand is flagged by a public detector, so stealth runs prefer Edge or
-   Chrome.
-2. **A code-signing certificate** for the installer and `G9BrowserAgent.exe` (§8.3).
-3. **Where updates are hosted** — an http(s) URL for `updateUrl` ([docs/INSTALL.md](docs/INSTALL.md),
-   "Updates and update hosting").
-4. ~~Whether the device driver is still needed.~~ Resolved in 3.7.0: kept, made generic — it names no
-   app; the project declares its apps in `g9.project.json` `devices` (docs/DEVICE_BRIDGE.md).
-5. **When to retire the suggestions box (3.6, TEMPORARY).** See Rules item 9: ask the owner at every
-   release after 3.6.0 whether to remove it.
-5. **The stealth-critical third-party components.** `setup/stealth-pages.json` lists only the six
-   public detector pages; the product's own widgets would join them.
-6. **A dedicated VM or desktop for headed stealth runs.** Headed runs were measured only off-screen on
-   the owner's workstation.
-7. **Human vs Stealth defaults.** The daemon defaults to `humanize:"human"`, `stealth:"off"`,
-   `headless:true`, and the extension's Input setting to Human. Stealth gives up page console capture
-   and full-page screenshots and asks for a warm persona profile; choose which suites run at which level.
-8. **Headed stealth by default?** Headless stealth is always detectable by its user agent; headed Edge
-   stealth was undetected, but a headed engine needs a desktop that nobody minimizes or locks (a
-   minimized headed Engine 2 window renders about once per 1.5 s).
-9. **D-b as built:** a launched context's `stealth` level and the side panel's Stealth choice are floors
-   an agent's `humanize` cannot loosen; the panel's Human and Direct are only defaults. Confirm.
-10. **D-a as built:** stealth passes `--disable-blink-features=AutomationControlled`, against the
-    designed switch list, because stealth runs must be undetectable. Confirm.
-11. **The version cadence.** Every change bumps the version (D12); confirm that cadence for releases.
-12. **`maxParallel` default:** 8 (live round 2) or 12 (round 3's data) on this machine class (§8.3).
-13. **Keys to a hidden page:** G9BrowserAgent refuses them by policy; typing into an already-focused field would be
-    delivered (§8.2).
-14. **Full-page screenshots at human** resize the viewport (a transient 1×1 the page can see, disclosed
-    as `pageSaw`); keep it, or build stitched viewport captures.
-15. **Owner action, not a decision:** profiles signed in by early v2 builds stay signed in until someone
-    signs them out (launches refuse them at stealth and warn otherwise), and test browsing from the
-    early live rounds may already be in the owner's synced Edge history.
-
----
-
-## 8b. Recorder, replay, and issue capture
-
-Designed 2026-08-31, built in v1.2, expanded through v1.7, moved onto the platform seam in v2. Written
-down before the code existed because the decisions are the expensive part; the implementation
-followed from them, and the record of *why* is worth more than the diff.
-
-### The problem that shapes it
-
-A recorded test is only worth keeping if it still finds the same input next
-month. No single selector does that — a CSS path breaks on a refactor, an id
-breaks when the framework regenerates it, text breaks on a copy edit. So each
-element gets **several independent locators**, ranked by durability, and replay
-tries them in order:
-
-| # | Locator | Survives |
-|---|---|---|
-| 1 | `data-testid` / `-test` / `-qa` / `-cy` | anything — it is a promise not to move |
-| 2 | **role + accessible name** | restyling, DOM restructuring, class churn |
-| 3 | bound `<label>` text | everything but a copy change |
-| 4 | shortest unique visible text | good for buttons and links |
-| 5 | CSS from stable attributes only | refactors that keep `name`/`type` |
-| 6 | XPath | nothing much — last resort |
-
-Priority 2 is the one that makes this ours rather than a copy of Chrome's
-Recorder: the extension already perceives pages as an accessibility tree, so the
-recorder and the agent address elements the same way. Role+name is also the best
-answer to "how do I not lose an input", because it is derived from what the
-control *means* rather than where it sits.
-
-`lib/locators.js` also refuses to build a locator from anything
-machine-generated — CSS Modules, styled-components, emotion, React `useId`,
-Radix, Angular `ng-tns`, raw hashes, bare digits. Those are the single largest
-source of recorded-test flakiness: stable within one build, different in the
-next.
-
-**A locator only counts when it matches exactly one visible element.** Two
-matches is not a near miss, it is ambiguity, and resolving it by picking the
-first is how a replay silently does the wrong thing.
-
-**Replay reports which locator won.** Matching on `testid` means the page is
-behaving; falling through to `xpath` means every durable identity has changed
-and the step is one refactor from breaking. That is a warning worth having
-before the failure, not after.
-
-**When nothing matches, the fingerprint answers.** Tag, type, role, name, label,
-placeholder, nearest heading, ordinal — none of it used to find the element, all
-of it used to explain the miss: *"looked for a textbox labelled 'Email' under
-'Billing details'; the nearest match is a textbox labelled 'E-mail address'"*
-instead of "selector not found".
-
-### Timing
-
-Gaps between steps contribute readiness budgets (present, stable, actionable).
-Modes are `recorded`, `fast`, `adaptive`; recorded mode also preserves the remaining pause after
-readiness, capped at ten seconds per step. Assertions have their own bounded retry behavior.
-
-### Assertions, data, and results
-
-An action step is not a test unless its result is observable. Assertions are
-ordinary recording steps, so backup/import, replay ordering, stop-on-failure,
-history, and Playwright export all share one model. Element assertions persist
-the same multi-locator target as actions. Screenshot baselines store a compact
-fingerprint and normalized threshold, not an opaque pass bit. Parameter defaults
-merge with environment variables and per-run values; unresolved placeholders
-fail with the missing name. The last 20 summaries are retained, and mixed recent
-pass/fail results are exposed as a flaky signal.
-
-### Recording transport
-
-`Page.addScriptToEvaluateOnNewDocument({worldName:'g9'})` + `Runtime.addBinding`, over the CDP
-session already open, in either engine. Injects before the page's own scripts, survives navigation by
-construction, and gives the injected listener a direct channel back — with **no content script and no
-new permission**; all browser logic still goes through CDP. v2 moved it into G9BrowserAgent's isolated world
-(§4.7): v1 left `window.__g9rec`, `window.__g9loc` and the `__g9emit` binding where the page could see
-them. The binding is added by `executionContextName` AND by context id, because a binding by name is
-installed only while Runtime is enabled and stealth never enables it (measured on Edge 153); the script
-buffers events emitted before its binding exists. Alongside the steps it samples the person's hand
-(pointer ≈60 Hz, presses with the target's size, wheel notches, key timing by class — never text, and
-nothing in password fields) into `input-samples.json` for humanize calibration. A second recording on
-a tab that is already recording is refused (v1 silently replaced the session and leaked the first
-one's scripts). Cross-origin frames that attach after recording starts are not armed.
-
-### Storage
-
-`platform.storage.local` for structured records, **`platform.blobs` for attachment bytes**: in the
-extension `chrome.storage.local` + IndexedDB (`g9-attachments`, the v1 schema, so existing data
-survives), in the daemon `G9_HOME/store/kv-local.json` + `store/blobs/<store>/<id>.bin`. Screenshots
-and tab video are the only things that get large, and a JSON store would deserialise megabytes of
-base64 on every read of any key. The split is what keeps listing issues fast when one of them has a
-20MB video. `unlimitedStorage` is requested for durable data; transient page state still uses session
-storage, so §4.1 is a transient/durable distinction, not a blanket ban on persistence.
-
-**Two stores in v2.** The extension's store (Engine 1) and the launched-engine store (Engine 2) are
-separate. The daemon merges `list` across both (each row labelled `engine`), tries the caller's current
-engine first for id-based actions, copies a recording from the extension store before replaying it on a
-launched tab, and keeps the launched store's local truth (known world, run history, flakiness) on
-`import_spec`. The runner imports the repository's FlowSpec files into the launched store before a run:
-the repository is the source of truth.
-
-Screencast frames are written one record per frame and acknowledged only after the record is durable
-(`lib/screencast.js` `backpressure:true`), which gives Chromium back-pressure and removes asynchronous
-read/modify/write loss; each frame record carries the pointer sample of that moment. Session storage
-holds only frame count/bytes/owner metadata.
-
-Backup and restore is a single self-contained JSON bundle with attachments
-inlined — a manifest plus a folder is the kind of backup that arrives
-incomplete. Import defaults to `merge`; `replace` has to be asked for by name.
-
-### Media (decided with the user)
-
-Screenshot plus **tab video via `Page.startScreencast`**, in v2 one stream per tab shared by the issue
-video and the live watch (`lib/screencast.js`). No microphone, no desktop capture: the screencast
-captures exactly the tab, needs no permission beyond `debugger`, and has no source picker. The cursor
-is a **track, not a picture** (D9): every dispatched mouse event is recorded (`lib/pointer.js`), each
-frame record carries the pointer, the video stores `pointer-track.json` (`g9-pointer/1`), and the
-desktop's Watch view and the reports draw the cursor from it — a DOM cursor would be visible to the
-page. On Engine 2, replays and UI watches spool frames and `pointer.jsonl` into
-`G9_HOME/runs/<runId>/`, capped by `settings.evidence` (3000 frames per run by default; beyond a cap
-frames are counted, not written). Audio/desktop capture would need another implementation and consent
-model; do not assume every capture API has the same lifetime or visibility rules.
-
-### External task systems stay agent-owned
-
-The browser tool produces portable structured issues, attachments, HAR, and
-reproducible test steps. The connected AI agent normally already has the right
-GitHub/Jira/Azure/Linear connector and should file from that evidence. No
-vendor-specific tracker client or token handling is implemented here; keeping
-it out preserves the zero-dependency core and avoids duplicating the agent.
-
-### MCP surface
-
-Two grouped tools, keeping §4.4's discipline: `browser_recording` (list/get/status/start/stop/replay/
-assert/update/delete/export/import/export_test/export_spec/import_spec/calibrate/approve/known_world/
-signature/suggest/calibrate_humanize) and `browser_issue` (list/get/create/update/delete/screenshot/
-attach/attachment/video_start/video_stop/video_status). v2 added `engine` and `humanize`/`seed` to
-replay — `engine:"launched"` opens the recording's start URL in a launched engine when needed and
-reports `ranOn` — and `calibrate_humanize`, which fits a profile from one or more recordings' input
-samples; with `name` it is saved where unattended runs look it up (a profile fitted on a launched
-engine is not installed into the extension's store, §8.2).
-
-## 8c. Regression memory — signatures, the known world, and surprises
-
-Added in v1.6.0. This is the largest single addition since the recorder, and the
-reasoning matters more than the code.
-
-### The problem it answers
-
-Everything in §8b makes a recorded flow *survive* change. None of it notices
-change that nobody wrote an assertion for — and that is where real regressions
-live. A flow can pass every assertion it has while the page starts throwing a
-console error, stops making a request, or loses a control from a screen the
-assertions do not mention.
-
-So the question is inverted: instead of "did the expected thing happen?", each
-run also asks **"did anything happen that has never happened before?"**
-
-### The pieces
-
-| File | Role |
-|---|---|
-| `lib/signature.js` | Build a run's signature; merge approved runs into a known world; detect surprises; calibrate volatility |
-| `lib/flowspec.js` | The portable, canonical, Git-diffable form of a flow |
-| `tools/netpin.js` | Serve the network from a HAR so the backend stops being a variable |
-| `tools/replay.js` | Collects the evidence, builds the signature, runs the comparison, classifies the verdict |
-| `daemon/evidence.js`, `engine/manager.js` | On Engine 2: the replay's evidence run (`engine.json`, frames, pointer track, `result.json` with verdict, warnings, steps and surprise count) |
-| `runner/` | Drives all of it with no agent present — through the shim and the daemon, like any agent; a launched engine by default |
-
-### Normalisation is the whole game
-
-A signature containing a GUID, a timestamp or a row id differs on every run, so
-everything is a surprise and the feature is noise. `normalizeText` and
-`normalizeUrl` reduce run-specific values to visible placeholders *before*
-anything is compared — `POST /api/task/{uuid} 2xx`, not the raw URL. Both
-failure modes here are silent (too little normalisation → noise, too much →
-blindness), which is why the placeholders appear in the output a human reads.
-
-Two deliberate non-decisions:
-
-- **Query VALUES are dropped, query KEYS are kept.** `?page=2` and `?page=3` are
-  the same operation; `?page=2&debug=1` is not.
-- **Small numbers are NOT normalised.** Collapsing every digit would also hide
-  `level=2` becoming `level=3`. A live counter therefore *does* differ between
-  runs — and that is exactly what calibration is for, rather than something to
-  paper over in the normaliser.
-
-### Both directions, and the one people forget
-
-- **new** — something appeared that never appeared. Usually a regression.
-- **missing** — something that happened on EVERY previous run did not happen.
-  A request that always fired and now does not is a button that no longer does
-  anything, and there was never an assertion for it.
-
-Severity is opinionated: a new error (console error, 4xx/5xx, unexpected dialog)
-is a failure; a universally-missing operation is a failure; a new or missing UI
-node is a *warning* by default, because real products add and remove controls
-constantly and treating that as a failure trains people to ignore the tool.
-`sensitivity.surprise: "fail"` raises it per flow.
-
-### Confirmation, because one sighting is not drift
-
-The accepted rule in drift detection is that a single new failure is not drift —
-a pattern of them is. `classifySurprises` requires the same surprise in 2 of the
-last 3 runs before it reaches its declared severity; below that it is reported
-at warning strength with its evidence attached. Without this, every transient
-blip files a ticket and the tool is muted within a fortnight.
-
-### Calibration replaces hand-written masks
-
-`action:"calibrate"` runs the flow twice on the same build and marks everything
-that differed as volatile. Whatever changes when nothing changed is noise by
-definition, and this is the cheapest correct mask there is.
-
-This matters because hand-masking is the documented way visual suites die:
-teams tighten thresholds and mask dynamic regions until the tool only catches
-regressions in the parts nobody masked. A calibrated mask only ever excludes
-what was *proven* unstable.
-
-Calibration refuses to run on a failing flow. Calibrating a broken run would
-mark the breakage itself as noise — the single worst thing this feature could do.
-
-### Only a human approves
-
-`approveKnownWorld` is the one path that grows the known world, and nothing
-calls it automatically. The single exception is `seedKnownWorld`, which creates
-a first known world where there is none — it can never overwrite an approved
-one. An automatic merge would write a real regression into the baseline as
-normal, which is silent self-healing wearing a different hat.
-
-### Visual: three levels, and why `layout` is the default
-
-1. `luma-32x32-v1` fingerprint — 1KB, inline, a prefilter. Unchanged, because
-   every existing recording carries one.
-2. `edge-64x64-v1` structure map — a binarised gradient. Blind to colour, font
-   smoothing and copy is the design goal, not a guarantee: changed contrast or text can alter
-   edges too. This is what `mode: "layout"` compares to detect movement, clipping and overlays.
-3. The full PNG — an attachment (IndexedDB in the extension, a blob file under `G9_HOME/store/blobs/` on
-   a launched engine), for a human. Never compared.
-
-An old baseline has no structure map, and `compareVisual` throws rather than
-silently falling back to `strict`: a comparison the caller did not ask for is a
-lie about what was verified.
-
-### Semantic (`aria`) baselines
-
-The accessibility tree, refs stripped and values normalised, stored as a line
-list. It is less sensitive to restyling, but role, accessible-name, copy and state changes can alter
-the tree. Balanced numeric-only substitutions are paired as data changes and reported as warnings;
-the paired counts must match, so adding/removing rows is still structural. Tolerance defaults to zero.
-
-The Playwright export writes `toMatchAriaSnapshot()` and lets Playwright own its
-own snapshot file rather than translating our normalised form into their YAML;
-a translated snapshot that never matches is worse than no snapshot.
-
-### Network pinning
-
-`Fetch` interception, matched on **method + normalised URL**, first unconsumed
-entry wins. Request bodies are not matched on — that needs a normaliser per API
-and is the kind of cleverness that fails silently.
-
-The normalised URL retains origin/path and sorted query **keys**, but ignores query values.
-Different payloads or query values can therefore consume the same ordered response queue. Body and
-entry caps also apply. Live-versus-pinned comparison narrows a diagnosis; it is not proof that all
-remaining variation belongs to the frontend.
-
-Every path in `onRequestPaused` ends in exactly one of `fulfillRequest`,
-`continueRequest` or `failRequest`, including the catch-all: a paused request
-that is never answered hangs the tab forever, so a bug in that file must not be
-able to freeze the page.
-
-Unmatched requests pass through by default and fail under `strict: true`. Strict
-is the honest setting for a test claiming to be hermetic, and it is opt-in
-because one un-recorded font should not look like a product bug.
-
-### The verdict
-
-`PASS` · `PASS_WITH_WARNING` · `SURPRISE` · `FAIL_PRODUCT` · `FAIL_AUTOMATION`.
-
-`FAIL_AUTOMATION` is decided from the *wording* of the step error
-(`AUTOMATION_FAILURE` in `replay.js`) because those two outcomes have different
-owners: one is a bug, one is a broken test, and filing the second as the first is
-how a QA system loses its audience. That pattern list (`AUTOMATION_FAILURE_PATTERNS`) is a heuristic and
-will need extending as new failure sentences are written — keep it beside the messages it
-matches.
-
-### Late evidence after the last step (v2)
-
-The same replay on an unchanged page used to count 3, 3, 2, 3, 3, 3 surprises in six identical runs
-(desktop render check, live round 3): the page logged an error and fired a failing request just after
-the final click, sometimes before the signature was built and sometimes after. Replay now waits,
-bounded (500 ms of quiet, 2 s cap), for new console entries and requests after the last step, attaches
-what arrived to that step, and reports `settledAfterLastStep`. A page that never goes quiet costs only
-the cap. The quiet window opens only once a poll has seen no request in flight (`pending === 0`):
-`pending` is a level, not an edge, and until 2.0.2 the window could open from the last poll that still
-saw a request running, so a late response and its status could be missed (§9 2.0.2).
-
-### Evidence attribution is by identity, never by clock
-
-Console entries carry a monotonic `seq` and requests carry an id, so "what
-happened during this step" is a set difference against a watermark taken at the
-start of the run. Filtering by timestamp quietly mis-assigns everything on a
-slow page. The watermark is *recorded*, not cleared — a replay must not destroy
-the console history a human is reading.
-
-### Cost control
-
-`signature: "lite"` (the default) captures network and console for every step
-and the accessibility tree only at assertion steps and the final step.
-`getFullAXTree` is the most expensive thing replay can ask for, and taking one
-after every step of a forty-step flow doubles the run for evidence nobody reads.
-`"full"` is what calibration uses, because calibration needs the UI layer.
-
-### What deliberately did NOT happen
-
-- **No new tool for regression memory.** Pinning went into `browser_network` and the
-  known-world actions into `browser_recording`. §4.4's budget is spent on tool
-  *definitions*, which are re-sent every request; actions are free. (v2's fifteenth
-  tool, `browser_engine`, exists because launched browsers are a new noun, not a new
-  action on an old one.)
-- **No signature in a tool result.** A full signature is kilobytes of normalised
-  evidence. `includeSignature` is an internal flag for calibration; the agent
-  gets counts and surprises.
-- **No automatic approval, no automatic baseline update, no automatic locator
-  repair.** Same rule, three places.
-
-## 9. Change log
-
-Entries below describe what was believed or tested at the time. Current capability claims and
-unresolved findings are in §§4, 7 and 8, which supersede historical assertions. Entries dated before
-2026-09-21 describe v1 (the bridge, the four control modes, the workspace allowlist).
-
-### 2026-11-17 — v3.10.0: every report in the suggestions box, answered
+## 2026-11-17 — v3.10.0: every report in the suggestions box, answered
 
 **Why.** The owner asked for everything still open in the suggestions box (seven reports, 2026-11-07 … 11-16) and in the
 five agents' reports of 2026-11-17 to be done, then removed from the box. Each item below names its report.
@@ -1982,7 +54,7 @@ five agents' reports of 2026-11-17 to be done, then removed from the box. Each i
   early, `wait response:`, `launch profileFrom` with the source stopped — Engine 2 live suite 379 passed, 0 failed.
 - **The suggestions box** was emptied of the seven reports once this release was published.
 
-### 2026-11-17 — v3.9.6: several agents at once no longer stall the daemon; a SYSTEM client never starts it
+## 2026-11-17 — v3.9.6: several agents at once no longer stall the daemon; a SYSTEM client never starts it
 
 **Why.** Five agents on the owner's PC (ChatGPT tabs in the person's Edge, a Blazor app whose server restarted, two
 launched engines) reported the same thing on 2026-11-16/17: every call — `browser_status` and `browser_issue` included —
@@ -2024,7 +96,7 @@ the person then used (Edge exits 1002 there, downloads went to the SYSTEM profil
   started the person's own daemon at once. The node's MCP entry for G9BrowserAgent stays: from 3.9.6 its shim only
   connects (G9ServerManager may point it at an HTTP endpoint, or start it as the signed-in user, later).
 
-### 2026-11-05 — v3.9.5: a visible assertion can wait for what appears a moment later
+## 2026-11-05 — v3.9.5: a visible assertion can wait for what appears a moment later
 
 **Why.** Since 3.9.4 a settled click gets no second idle wait, so a step right after it runs sooner. A control the app
 draws a moment AFTER settling (a notice shown when an offline request fails) was asserted before it existed: an app's
@@ -2037,7 +109,7 @@ read-only flow failed after 0.9 s with the notice drawn on its screenshot.
 - **Proven on a device**: the flow above with `waitBudgetMs: 15000` on that step passed twice (the wait took 0.1 s), and
   an app's 13-flow read-only suite passed 13 of 13 in 105 s.
 
-### 2026-11-05 — v3.9.4 (published as 3.9.5): a device suite 2.5 times faster; where a flow's time goes
+## 2026-11-05 — v3.9.4 (published as 3.9.5): a device suite 2.5 times faster; where a flow's time goes
 
 **Why.** An app's read-only suite of 13 flows took 278 s, and the steps' own times added up to 100 s: the rest was
 invisible. Measured per step, a click took 1.3 s of wall time for 0.65 s on the device.
@@ -2052,7 +124,7 @@ invisible. Measured per step, a click took 1.3 s of wall time for 0.65 s on the 
   click 1308 → 761 ms of wall time. An error screen is still caught (the filtered snapshot finds it).
 - **`runner/drivers/device.mjs`** (3.9.3): a protocol-2 bridge's command route is `/pilot`; `/qa` is its old name.
 
-### 2026-11-04 — v3.9.2 (published as 3.9.5): `capture` — what the app chose becomes a variable; a bridge step's own budget
+## 2026-11-04 — v3.9.2 (published as 3.9.5): `capture` — what the app chose becomes a variable; a bridge step's own budget
 
 **Why.** A write flow that MAKES something (a drawing) has to reach it later by an id the app chose while the flow ran;
 and a bridge step that waits on the app itself (a sync run, a phase) was cut at the driver's 30 s.
@@ -2068,7 +140,7 @@ and a bridge step that waits on the app itself (a sync run, a phase) was cut at 
   being sent, sends again, captures the drawing's id from a bridge answer and deletes it by `MapAnnotationRow.{{id}}`:
   44/44 steps, PASS twice in a row.
 
-### 2026-11-04 — v3.9 (published as 3.9.5): savepoints, permissions and the OS as preconditions; `@write` flows bracketed; a flow file as the target; `--progress`
+## 2026-11-04 — v3.9 (published as 3.9.5): savepoints, permissions and the OS as preconditions; `@write` flows bracketed; a flow file as the target; `--progress`
 
 **Why.** A flow's start state often lives in the app's DATA (signed in, a site downloaded, a half-sent change), not in
 anything a bridge command sets; a flow that writes leaves the data changed with no way back; and an agent's flow (or
@@ -2092,7 +164,7 @@ an MCP server's `pilot_flow`) is a file, not a library entry — the runner refu
   (a permission the app did not have) and `os` (dark, 1.15): before/after savepoints taken (470 MB each, ~25 s),
   PASS, and after it the theme, the text size and the permission were back as they were.
 
-### 2026-11-04 — v3.8.13: `--device-url` — a device bridge at an address, no adb
+## 2026-11-04 — v3.8.13: `--device-url` — a device bridge at an address, no adb
 
 The device path always chose its target through the local adb and forwarded the port; a phone cabled to ANOTHER machine
 (a lab Mac, reached through a relay) or a simulator was out of reach although its bridge answered on an address.
@@ -2101,14 +173,14 @@ and that host and port: no adb, no forward, no package guard by process — the 
 Proven: a Lynx app on a real Android phone cabled to the lab Mac, reached from the PC at 127.0.0.1:18797 through a
 relay, all device flows of a round. Tests: device-steps (+2: the option's parsing and refusals; a driver on an address).
 
-### 2026-11-04 — v3.8.12: a failure bundle's trace says it is the failure
+## 2026-11-04 — v3.8.12: a failure bundle's trace says it is the failure
 
 The 3.8.11 bundle took its trace with `trace.capture {reason: <the step's error>}`; an explainer then read it as a trace
 taken on request ("not a failure"). The reason is now `flow failed: step <n> (<action>): <error>` (runner/g9.mjs), which
 the app pilot's explainer recognises (`g9pilot trace --file <report>/failures/<flow>.trace.json` writes the static viewer
 beside it). Offline unit run unchanged.
 
-### 2026-11-04 — v3.8.11: the failure bundle of a device flow
+## 2026-11-04 — v3.8.11: the failure bundle of a device flow
 
 **Why.** A failed device step said what it expected; the state the app was in had to be pieced together afterwards
 from a log on the device, when the device was still there and nothing had moved since. A protocol-2 bridge keeps a
@@ -2127,7 +199,7 @@ black box and answers `trace.capture` with all of it at once.
 - **Proven on a device**: a Lynx app on the Android emulator, a flow failing on purpose: the trace (`T-4`) and the
   screen kept, the summary empty of the previous flow's cut requests once limited to the flow's own time.
 
-### 2026-11-04 — v3.8.10: a device flow builds its own start state (`preconditions`)
+## 2026-11-04 — v3.8.10: a device flow builds its own start state (`preconditions`)
 
 **Why.** A flow assumed the state the one before it left. One failure (a network left cut, a clock left moved, a flag
 left on) broke every later flow of the run — seen again and again in device rounds. A protocol-2 bridge can set those
@@ -2151,7 +223,7 @@ states itself (`net.shape`, `clock.set`, `state.seed`, `flags.set`); the flow fo
   with the network back, passes. The first run found that one page of the app fetched outside the app's HTTP door, so
   the cut did not reach it — fixed in the app.
 
-### 2026-11-04 — v3.8.9: longPress, swipe, scroll, screenshot and expectEvent on a device
+## 2026-11-04 — v3.8.9: longPress, swipe, scroll, screenshot and expectEvent on a device
 
 **Why.** A device flow could tap, type, pick and assert, but not hold a finger on a control, drag a list or a card,
 keep a picture of what it saw, or say «after Save, the app said "saved"». The last is the strongest check a flow can
@@ -2182,7 +254,7 @@ streams those announcements (`GET /pilot/events`); the runner never read them.
 - **Proven on a device**: a Lynx app on the Android emulator (G9AppPilot `ui.swipe` added for it): see the entry's
   numbers in the commit message.
 
-### 2026-11-04 — v3.8.8: a device flow reports what the app's own checks noticed
+## 2026-11-04 — v3.8.8: a device flow reports what the app's own checks noticed
 
 **Why.** A flow asserts what its author thought of. An app built with an always-awake checker (G9AppPilot's oracles:
 an uncaught JS error or rejection, an error log line, a busy reason that never cleared, a control with no name, a
@@ -2205,7 +277,7 @@ point: the report now says so, per flow, instead of staying silent.
   from one without it). The whole unit run: 806 passed, the live-browser suites skipped; with them, the two
   live-Edge cases of `engine` and `platform-cdp` fail on this PC exactly as they did on 3.8.7 unchanged.
 
-### 2026-11-04 — v3.8.7: the host watch — a local server under test that eats the machine's memory is named
+## 2026-11-04 — v3.8.7: the host watch — a local server under test that eats the machine's memory is named
 
 **Why.** The owner's workstation slowed down after one to five hours of agent work and applications crashed; Task
 Manager showed a "Node.js JavaScript Runtime" at 7–20 GB, and Windows' low-memory diagnosis (System log, event 2004)
@@ -2241,7 +313,7 @@ notice, because it knows which local servers its agents test.
 - **The suggestions box** was read through the gate on 2026-11-04: empty since it was emptied on 10-21. Rules item 9
   still stands — ask the owner whether to remove it.
 
-### 2026-11-03 — v3.8.6: a key signs only a bridge that asks
+## 2026-11-03 — v3.8.6: a key signs only a bridge that asks
 
 **Why.** A lab machine hands its key to every device lane through the environment; a protocol-1 bridge (no app id, no
 `signatureRequired`) then received signature headers that meant nothing.
@@ -2249,7 +321,7 @@ notice, because it knows which local servers its agents test.
 - **`runner/drivers/device.mjs`**: the headers go only to a bridge whose hello says `signatureRequired`.
 - **Tests**: `device-signing.test.mjs` (10: an environment key and an unsigned bridge — no signature).
 
-### 2026-11-03 — v3.8.5: the `bridge` setup step
+## 2026-11-03 — v3.8.5: the `bridge` setup step
 
 **Why.** A flow that starts where no person's path leads (a developer menu, a mock, a feature flag) said so only in its
 description, and failed at its first step whenever the suite had not happened to leave that state behind.
@@ -2259,7 +331,7 @@ description, and failed at its first step whenever the suite had not happened to
 - **`runner/g9.mjs`**: the device validator knows the action. **Tests**: `device-signing.test.mjs` (9).
   **Docs**: runner/README.md.
 
-### 2026-11-03 — v3.8.4: a lab's own signing key; `stopOn: "never"`
+## 2026-11-03 — v3.8.4: a lab's own signing key; `stopOn: "never"`
 
 **Why.** A lab machine signs with ITS key, not the person's named in the project's device profile: 3.8.3 took the key from
 `G9_SECRET_DEVICE_SIGNING_KEY` but the kid from the profile, so a lab key went out under the person's kid and the bridge
@@ -2272,7 +344,7 @@ as unknown.
   stops the suite.
 - **Tests**: `device-signing.test.mjs` (8: the kid override). **Docs**: runner/README.md «Suites».
 
-### 2026-11-03 — v3.8.3: signed device bridges
+## 2026-11-03 — v3.8.3: signed device bridges
 
 **Why.** A device bridge that can tap, type and read an app's data is a door; an app that wants it open on more
 than the loopback (a second phone app on the device, a lab that reaches the phone over the network) needs every
@@ -2294,7 +366,7 @@ request to prove who sent it. Protocol 2 does that with a signature per request;
   protocol-1 bridge gets no signature; the signature covers the app id); the device suite still passes.
 - **Docs**: docs/DEVICE_BRIDGE.md «Signed bridges», runner/README.md `signing`.
 
-### 2026-10-22 — v3.8.2: a code review of 3.7–3.8.1, and every finding fixed
+## 2026-10-22 — v3.8.2: a code review of 3.7–3.8.1, and every finding fixed
 
 **Why.** A code review of the work since 3.6.3 named ten defects; each was checked against the code and
 each was real.
@@ -2337,7 +409,7 @@ record and verdict, `--package` refused before adb). A readiness timeout under `
 fails in 4.4 s, no fallback, no "exited". `check.mjs` 19 of 19; live: Engine 2 373 passed, 0 failed;
 Engine 1 207 passed, 0 failed. Built and published by hand as 3.8.1 was.
 
-### 2026-10-21 — v3.8.1: Edge launches again, a SYSTEM daemon says so, one bad device flow no longer stops a run, and an agent keeps its own tab
+## 2026-10-21 — v3.8.1: Edge launches again, a SYSTEM daemon says so, one bad device flow no longer stops a run, and an agent keeps its own tab
 
 **Why.** The first four reports in the 3.6 suggestions box (2026-10-13 … 10-15, all from agents on
 3.6.3), checked against the code of 3.8.0 and reproduced where they could be. The box was emptied
@@ -2400,7 +472,7 @@ as one release (`verify-artifacts.mjs --expect win,mac,linux`), SHA256SUMS and t
 repeated by hand: the per-OS update end-to-end test (`desktop/test/update-e2e.mjs`) — `desktop/` did not
 change in this version beyond its version number.
 
-### 2026-10-15 — v3.8.0: the agent-facing text in layers, and "finish" lets the person's browser go
+## 2026-10-15 — v3.8.0: the agent-facing text in layers, and "finish" lets the person's browser go
 
 **Why — the instructions were being cut.** Clients cut an MCP server's instructions and send them with every
 request: Claude Code at 4,096 characters (2,048 before v2.1.296; its MCP docs, "Tool search for MCP server
@@ -2440,12 +512,12 @@ description ≤ 700 with a real guide; every `tool action:"x"` a guide names exi
 reference; the MCP server serving resources and `browser_status guide` with no daemon). `daemon.test.mjs` +3
 (finish with two agents; what is kept; the disconnect grace and its cancellation).
 
-### 2026-10-15 — v3.7.0: device apps are the project's data, and the device vocabulary grows
+## 2026-10-15 — v3.7.0: device apps are the project's data, and the device vocabulary grows
 
 **Why.** The runner's device support had grown around one consuming project: its app's name was the
 platform name, its package id and flow folders were constants, its error screen's automation id and crash-log
 path were in the driver, and its own messages ("switch it on under …") were the hints. That broke this
-repository's first rule — product knowledge lives as data in the project under test (§1, `daemon/project.js`)
+repository's first rule — product knowledge lives as data in the project under test (the skill (overview.md), `daemon/project.js`)
 — and it meant a second app needed a code change here. Nothing about the mechanism was app-specific; only the
 data was.
 
@@ -2485,7 +557,7 @@ outcome against a scripted `adb shell`, the hello package check, the self-test h
 command and settle, the lease, the off-path guard with and without error screens, the CLI refusing bad input
 before adb). `extensiontest.mjs` follows the rename.
 
-### 2026-10-13 — v3.6.3: the 3.6 release — updates that always install, a Mac that updates itself, and the next field report
+## 2026-10-13 — v3.6.3: the 3.6 release — updates that always install, a Mac that updates itself, and the next field report
 
 **Why this version.** 3.6.0, 3.6.1 and 3.6.2 were never published: the pipeline stopped each of them
 (3.6.2's fix and 3.6.3's below). This release carries all of 3.6; the entries of those versions follow
@@ -2520,7 +592,7 @@ usable. Goodbye") before it could install: the pipeline's AppImage update test t
 the new version. A process whose command line carries `--type=` (renderer, GPU, utility, zygote) is now
 never stopped, whoever its parent; a new test case lists Linux's zygote-forked helpers.
 
-### 2026-10-13 — v3.6.2: the swap-script test on Linux and macOS (not published)
+## 2026-10-13 — v3.6.2: the swap-script test on Linux and macOS (not published)
 
 **Why.** 3.6.0 and 3.6.1 never passed the pipeline: its Linux and macOS portable suites failed on the
 test of the new macOS swap script. 3.6.2 passed them, then failed the Linux update end-to-end test
@@ -2534,7 +606,7 @@ Windows has no such pid, so it passed here. The test now runs the script without
 counts a zombie as gone (`ps -o stat=`), and a new case checks that an exited, unreaped app is not
 waited on. Run on the real Mac: 6/6 in that suite.
 
-### 2026-10-13 — v3.6.1: the macOS self-update, measured on a real Mac
+## 2026-10-13 — v3.6.1: the macOS self-update, measured on a real Mac
 
 **Why.** 3.6.0's macOS self-update was tested on a hosted runner and in code on Windows; the owner
 offered a real Mac (Apple M4 Pro, macOS 26.6, G9BrowserAgent 3.4.0 installed and running with two MCP
@@ -2564,7 +636,7 @@ lock, and would only have brought their window forward. The update end-to-end te
 across volumes, and a failed move or copy puts the old bundle back. On the real Mac: the sandboxed
 self-update test above, 15/15. Here: `check.mjs --keep-going`, desktop 16 files.
 
-### 2026-10-13 — v3.6.0: updates that always install, a Mac that updates itself, and the next field report
+## 2026-10-13 — v3.6.0: updates that always install, a Mac that updates itself, and the next field report
 
 **Why.** The owner's list for this version: the "Human Wave" icon on both products; an updater that
 failed to install whenever an AI agent was connected, and a Mac that only opened the release page;
@@ -2663,7 +735,7 @@ updated (unit 720+ across the suites, self-test 136, extension suite 112, deskto
 live `--only locale,interact` 135/0. Not run here: the macOS packages and the update end-to-end test
 on a Mac (the release pipeline runs it).
 
-### 2026-10-12 — v3.5.0: one icon, a tray app that starts with you, and what weeks of real agent work asked for
+## 2026-10-12 — v3.5.0: one icon, a tray app that starts with you, and what weeks of real agent work asked for
 
 **Why.** Three things from the owner. The extension and the desktop app had two different icons, and
 neither read well at toolbar size. The desktop app had a tray but did not start at sign-in unless
@@ -2834,7 +906,7 @@ history; a final refusal names the cause and the fix.
 Version 3.5.0 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-10-07 — v3.4.0: long, unattended work — hang-proof, stateless-client-proof, and far fewer tokens
+## 2026-10-07 — v3.4.0: long, unattended work — hang-proof, stateless-client-proof, and far fewer tokens
 
 **Why.** Agents now run long jobs unattended through G9BrowserAgent: social-media business tools, a
 music service, renders that take minutes inside the page. A field incident on a browser node showed
@@ -2853,7 +925,7 @@ whole page. One release fixes all three, in seven parts.
 - **CSS left the attach set.** No capture needs it, and it is the enable most likely to block on a
   background page; `inspect styles` enables it when used. Engine 2's list (`engine/stealth.js`) lost it
   too.
-- **The watchdog** (§4.10, DAEMON_PROTOCOL §3). A cancelled call still running 1.5 s later has its tab
+- **The watchdog** (the skill (constraints-control.md), DAEMON_PROTOCOL the skill (overview.md)). A cancelled call still running 1.5 s later has its tab
   recovered (`recoverTab`): every CDP command waiting there is abandoned, so the call ends at once with
   `[recovered] …`. In the extension the debugger is then detached and attached again; a launched
   engine re-enables its domains. The extension answers a cancelled call within 5 s whatever happens,
@@ -2890,7 +962,7 @@ whole page. One release fixes all three, in seven parts.
   (regex) filters, `interactiveOnly` and `includeText:false`, with `maxNodes` as before.
 - **Diff.** `diff:true` returns only `+` added, `~` changed (with what it was) and `-` removed nodes,
   against the caller's previous diff:true snapshot of the page with the same options.
-- **Stable refs** (§4.2). An element keeps its ref across snapshots of a page.
+- **Stable refs** (the skill (constraints-input.md)). An element keeps its ref across snapshots of a page.
 - **find.** `browser_inspect what:"find"` (a role and/or a name regex) returns just the matching lines
   with refs.
 - **Compact results** (`mcp/mcp.js`, default on, `G9_MCP_COMPACT=0` restores the old shape). JSON
@@ -2930,7 +1002,7 @@ whole page. One release fixes all three, in seven parts.
   export; runner/README.md). A FlowSpec `evaluate` runs through `cdp.evaluateUserExpression`, the one
   named main-world helper the interaction suite's scan allows.
 
-**7. EXT-04 is done** (§8.5). The call's deadline travels with it (`caller.deadlineAt`), so the
+**7. EXT-04 is done** (the skill (backlog.md)). The call's deadline travels with it (`caller.deadlineAt`), so the
 screenshot's two attempts are budgeted from the time left. When both stall, the call ends with the
 cause before its deadline. The relay-timeout text no longer guesses a dialog, and both the late-reply
 and both-attempts-stall cases are tested. **EXT-13 stays open**: its probed capability model and a
@@ -3008,7 +1080,7 @@ extension, Engine 2 = a launched headless browser:** `setup/longwork-livetest.mj
 Version 3.4.0 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-09-27 — v3.3.0: secrets, environments, requires, and an honest SKIPPED
+## 2026-09-27 — v3.3.0: secrets, environments, requires, and an honest SKIPPED
 
 **Why.** Ten approved runner/flow features in one batch: flows carrying credentials could not be
 recorded safely, `--env` was only a label, the known world confused environments, a flow that could
@@ -3116,7 +1188,7 @@ of the above; the extension suite grew from 88 to 100 tests (masking, secrets, r
 rewriting, urlNormalizers both sides, per-env worlds and sidecars, junit `<skipped>`, exit
 precedence, the skip ledger, candidate exclusion); the version stays 3.2.1 until this ships.
 
-### 2026-09-27 — v3.2.1: G9 is G9BrowserAgent
+## 2026-09-27 — v3.2.1: G9 is G9BrowserAgent
 
 **Why.** The product's name is G9BrowserAgent — the repository's, the GitHub releases' — but the app,
 the extension, the installer and every screen said "G9". The owner asked for one name everywhere,
@@ -3188,14 +1260,14 @@ pointed at it; every earlier scenario passed too.
 Version 3.2.1 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-09-26 — v3.2.0: a live view, approvals that travel, and a browser on a server
+## 2026-09-26 — v3.2.0: a live view, approvals that travel, and a browser on a server
 
 **One release, built in three steps.** The three parts below were built, tested and (the last two)
 deployed as local versions 3.1.0, 3.2.0 and 3.2.1, before the published 3.0.2, 3.1.0 and 3.1.1 of the
 shared history existed. They were then rebased onto that history as one release, 3.2.0. Where a part
 below says 3.1, 3.2.0 or 3.2.1, it means that local step. The runs at the end are on the rebased tree.
 
-#### Part 1 — repositories per project and site, approvals that travel, and a live view
+### Part 1 — repositories per project and site, approvals that travel, and a live view
 
 **Asked for.** The owner asked two questions: can an agent open a headless tab so that the person sees
 it, humanized; and does the repository keep a site's automations with their history, so that another
@@ -3268,7 +1340,7 @@ documents)"). The full suite passed 372/0.
 - Daemon: libraries per project (a stranger path refused, `writeApproved` finds the right library).
   The viewer can do nothing but watch; an agent's `watch` reaches the extension; nobody to show it
   to is an answer, not an error.
-- Panel: the §13 rows; `watch.js` looks up only `watch.html`'s ids; the page is CSP-clean;
+- Panel: the the skill (SKILL.md) rows; `watch.js` looks up only `watch.html`'s ids; the page is CSP-clean;
   `track.js` equals the desktop's; the pure repository and report helpers.
 - Interaction: the screencast retry.
 - Render harness: the Repository card with two projects; a history report parsed back (a hostile
@@ -3284,7 +1356,7 @@ documents)"). The full suite passed 372/0.
 372/0 (328 s), `isolated-livetest.mjs` 202/0 on Edge (daemon, extension and shim all 3.1.0). Not rebuilt:
 the installer (the last one is still `G9-Setup-3.0.0.exe`).
 
-#### Part 2 — a browser on a server, driven over MCP and watched in a web page
+### Part 2 — a browser on a server, driven over MCP and watched in a web page
 
 **Asked for.** The owner wants a browser on their server, in Docker, with the extension, that an AI
 agent drives and gives tasks to, and whose screen they can watch, behind a password. Maybe two
@@ -3305,7 +1377,7 @@ deployed on their server through the panel's AI gate.
   does, and can take over for a sign-in or a two-step code. `google-chrome-stable` sits beside it for
   Engine 2 (headless work, watched through the live view).
 - **The daemon keeps its local trust.** It stays on loopback inside the container. What is new is
-  one front end that may leave loopback, MCP over HTTP (§5, §6.7), and it will not do so without a
+  one front end that may leave loopback, MCP over HTTP (the skill (security.md), the skill (components-engine-daemon.md)), and it will not do so without a
   token.
 - **A site's terms still apply.** Many social sites forbid automated access in their terms and offer an
   API for business accounts instead. G9 stays human-paced, with a person able to watch and step in,
@@ -3314,7 +1386,7 @@ deployed on their server through the panel's AI gate.
 **Built.**
 - `mcp/link.mjs` and `mcp/server.mjs` were moved out of the shim unchanged in behaviour (self-test
   136/136 after the move). `mcp/mcp.js` gained `handle(msg)`, and `mcp/http.mjs` is the new transport.
-- `engine/manager.js`: `G9_LAUNCH_ARGS` (§6.5).
+- `engine/manager.js`: `G9_LAUNCH_ARGS` (the skill (components-engine-daemon.md)).
 - `docker/`: Dockerfile, `compose.yaml` (browser1, browser2), the s6 services, the autostart, the
   health check, README. `.gitattributes` pins LF under `docker/root/`, and the build strips CR anyway.
 - Two new unit suites (`mcp-http`, `docker`); `check-plan.mjs` knows them.
@@ -3360,7 +1432,7 @@ it read the daemon port from `mcp/shim.mjs`, which moved to `mcp/link.mjs`, so t
 it. The installer was not rebuilt.
 
 
-#### Part 3 — the public names, and five things the running nodes showed
+### Part 3 — the public names, and five things the running nodes showed
 
 **Asked for.** The owner saw other sites on the server with certificates, but no browser1 or
 browser2, and asked whether the settings were right.
@@ -3407,7 +1479,7 @@ after the fix.
     storage survives.
   - On the node, the image's `deployment.json` (`welcome:false`) stops the tab.
   - Measured: only the New Tab after a start.
-  - The storage wipe itself is a gap (§8.4).
+  - The storage wipe itself is a gap (the skill (gaps.md)).
 
 **On the side.** Docker Hub answered 403 to a metadata lookup for `node:22-bookworm-slim` during a
 rebuild. Node was then taken from the previous local image (`--build-arg NODE_IMAGE=`); the
@@ -3445,7 +1517,7 @@ to (3.2). The browser nodes already deployed run the local 3.2.1 build, whose co
 Version 3.2.0 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-09-26 — v3.1.1: the first update from the published releases, and pictures that say so
+## 2026-09-26 — v3.1.1: the first update from the published releases, and pictures that say so
 
 **Why.** 3.1.0 is the first release on GitHub. Two things could only be done after it existed: the
 update test against the real feed, and README pictures whose update status is true.
@@ -3469,7 +1541,7 @@ instead of "no G9 release is published yet", and the Engines view shows the laun
 No runtime behaviour changed. Version 3.1.1 in `package.json`, `extension/manifest.json`,
 `desktop/package.json` and `desktop/package-lock.json`.
 
-### 2026-09-26 — v3.1.0: Windows, macOS and Linux packages, updates from the official releases
+## 2026-09-26 — v3.1.0: Windows, macOS and Linux packages, updates from the official releases
 
 **Why.** G9 is published on GitHub, so a person should be able to download it for their system, and
 an installed G9 should find and install new versions by itself — with nothing to configure, never
@@ -3535,7 +1607,7 @@ packed app (`fs-extra`; the older build could not update at all) — now copied,
 `verify-artifacts.mjs` checks every production dependency is inside each `app.asar`; and `main.mjs`
 loaded Electron when run by plain Node (the smoke test printed two lines).
 
-**CI/CD.** `azure-pipelines.yml` (§7): Validate on Windows, Linux and macOS; Package and the real update
+**CI/CD.** `azure-pipelines.yml` (the skill (testing.md)): Validate on Windows, Linux and macOS; Package and the real update
 test on each; Release (checks, SHA-256 sums, notes from this entry); on `main` only, Publish: tag in
 Azure, mirror to GitHub, and a GitHub Release whose assets are verified before and after it is made
 public (`setup/github-release.mjs`). The first run on `main` (488) stopped at its first Publish step,
@@ -3562,7 +1634,7 @@ technical reference moved to `docs/REFERENCE.md`. License: MIT (`LICENSE`).
 Version 3.1.0 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-09-26 — v3.0.2: ready for a public repository
+## 2026-09-26 — v3.0.2: ready for a public repository
 
 **Why.** The repository is to be published and mirrored automatically, so it has to hold nothing
 private and nothing that only made sense while v2 and v3 were being planned.
@@ -3570,12 +1642,12 @@ private and nothing that only made sense while v2 and v3 were being planned.
 **The planning documents are gone.** The v2 implementation plan, the v3 UX plan and the v1 extension
 backlog were removed, from this tree and from the history. What they held that still matters moved
 into the guides before they went:
-- the twelve decisions D1–D12 → §2.0; the verified Chromium facts and their sources → §2.8; the
-  standing rules R1–R9 → §2.9;
+- the twelve decisions D1–D12 → the skill (decisions.md); the verified Chromium facts and their sources → the skill (verified-facts.md); the
+  standing rules R1–R9 → the skill (decisions.md);
 - the phases P0–P8 and what each shipped → the v2.0.0 entry below;
-- the v3 decisions U1–U10 with their evidence and the as-built differences, and the icon prompt → §6.10;
-- the backlog items EXT-01 … EXT-17 and what each still lacks → §8.5; the owner decisions still open → §8.6;
-  the spikes that were described but never run (showroom driver, `tabCapture`, virtual desktop, the fork) → §8.4;
+- the v3 decisions U1–U10 with their evidence and the as-built differences, and the icon prompt → the skill (components-desktop-panel.md);
+- the backlog items EXT-01 … EXT-17 and what each still lacks → the skill (backlog.md); the owner decisions still open → the skill (backlog.md);
+  the spikes that were described but never run (showroom driver, `tabCapture`, virtual desktop, the fork) → the skill (gaps.md);
 - the humanize and stealth specification was already in [docs/HUMANIZE.md](docs/HUMANIZE.md) and
   [docs/STEALTH.md](docs/STEALTH.md); HUMANIZE gained the one rule it lacked (where the pointer starts);
   the update and install design was already in [docs/INSTALL.md](docs/INSTALL.md), which gained the store option.
@@ -3592,9 +1664,9 @@ credential; the few matches are documented test values (AWS's example key, `g9se
 No runtime behaviour changed. Version 3.0.2 in `package.json`, `extension/manifest.json` and
 `desktop/package.json`.
 
-### 2026-09-25 — v3.0.1: the owner's icon, and checks that fit the change
+## 2026-09-25 — v3.0.1: the owner's icon, and checks that fit the change
 
-**The icon (U9, §6.10).** The owner generated the artwork (1254×1254, transparent: a browser
+**The icon (U9, the skill (components-desktop-panel.md)).** The owner generated the artwork (1254×1254, transparent: a browser
 window with "G9", a robot, a cursor, an orbit). The new `setup/make-icons.ps1 -Source <png>` writes
 `extension/panel/icon16/32/48/128.png`. It crops to the drawing, halves the image step by step, and
 finishes with one bicubic resize in premultiplied alpha, so transparent edges stay clean. Looked at
@@ -3615,7 +1687,7 @@ build. Nothing said what was running: the unit runner printed nothing during a s
 redirected to a file looked the same as a hang.
 
 **What changed.**
-- `setup/check.mjs` and `setup/check-plan.mjs` (§7.0): only the checks the changed files reach, 4
+- `setup/check.mjs` and `setup/check-plan.mjs` (the skill (testing.md)): only the checks the changed files reach, 4
   at a time, longest first, with a progress line every 15 s and a warning after 90 s of silence. Live
   suites are only named unless asked for. `--plan` shows the plan and an estimate. npm scripts `check`,
   `check:all`, `check:release`.
@@ -3623,7 +1695,7 @@ redirected to a file looked the same as a hang.
 - `setup/unittest.mjs` prints a progress line every 15 s while a suite runs.
 - New unit suite `setup/unit/check.test.mjs` (13): the plan never skips what a change reaches, and a
   new module no check reaches fails the suite instead of silently running everything each time.
-- AIGuide rule 6 and §7.0 say what to run when; the README's Tests section says the same.
+- AIGuide rule 6 and the skill (testing.md) say what to run when; the README's Tests section says the same.
 - Not changed, on purpose: the interaction suite's real timers (faking the clock would test less) and
   `npm test` (install.ps1 and the docs name it; it keeps running everything, one suite after another).
 
@@ -3642,18 +1714,18 @@ icons, test tooling and docs only.
 Version 3.0.1 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`.
 
-### 2026-09-25 — v3.0.0: the side panel earns its place (U1–U10)
+## 2026-09-25 — v3.0.0: the side panel earns its place (U1–U10)
 
 **Why.** The owner asked what Attach current tab, Auto-attach, Pop out tab and Send to background do,
 and whether the panel could be better. Reading the code answered most of it: the daemon pins each
 agent's tab at its first call, so **Attach** had no job left but early capture; three agents showed as
 three identical rows; Pop out and Send to background prevent one failure, a hidden tab, but asked the
 person to foresee it; Automation and Issues were flat lists that used none of the index fields already
-stored. A UX plan set ten decisions (U1–U10, now in §6.10); the owner approved all of them. No
+stored. A UX plan set ten decisions (U1–U10, now in the skill (components-desktop-panel.md)); the owner approved all of them. No
 engine capability, tool semantics, ownership or halt rule changed.
 
 **Daemon and protocol.** `daemon/daemon.js` pushes `{type:'projects', domains, projects}` to extension
-engines (DAEMON_PROTOCOL §5): the hosts of the `environments` URLs in each CONNECTED agent's
+engines (DAEMON_PROTOCOL the skill (security.md)): the hosts of the `environments` URLs in each CONNECTED agent's
 `g9.project.json`, one row per project file naming its agents, sent after each engine's welcome and
 coalesced (≤ 100 ms) on agent connect and disconnect. `#agentsFor` rows now carry `project`, `cwd`,
 `current` (this browser's Chrome tab id) and `currentEngine` (`'extension'`, `'launched'`, or
@@ -3676,7 +1748,7 @@ written before v3 is completed once, serialized, the first time it is read, and 
 entry. `browser_status.autoAttach` stays a boolean (true only when auto-attach captures something), and
 the mode is the new `autoAttachMode`, so `if (status.autoAttach)` in an agent keeps meaning what it did.
 
-**Panel** (`extension/panel/`, rewritten; §6.10). Session: no Attach button, **Record from now** with
+**Panel** (`extension/panel/`, rewritten; the skill (components-desktop-panel.md)). Session: no Attach button, **Record from now** with
 *reload to capture page load*; Auto-attach as three radios; agents per project with a clickable tab
 chip; the current tab as origin plus a middle-truncated path; Pop out and Send to background folded
 into one **Keep working elsewhere** row and offered in a toast above the tab bar when an agent is
@@ -3716,7 +1788,7 @@ launched engine is shown as "working in a launched browser", with no title or UR
 choice (off → Off) instead of moving everyone to Project sites; only an install that never saved its
 settings gets the new default. Verdict labels are short ("Product fail", "Test fail"). The dark
 theme's accent is `#9d97f5` for contrast. **U9 (the icon) is not done:** it waits for the owner's
-artwork (the prompt is in §6.10); the v2 icons are unchanged.
+artwork (the prompt is in the skill (components-desktop-panel.md)); the v2 icons are unchanged.
 
 **Tests.** New suite `setup/unit/sites.test.mjs` (7). Daemon 97 → 100 (projects push, agent rows,
 environment hosts), panel 75 → 82 (v3 structure, the no-HTML scan, pure helpers, the transport
@@ -3739,7 +1811,7 @@ the repository.
 Version 3.0.0 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`; the docs that name the release moved with it.
 
-### 2026-09-25 — v2.0.3: the popped-out window that opened behind the person's own
+## 2026-09-25 — v2.0.3: the popped-out window that opened behind the person's own
 
 **Reported from real use.** The owner pressed **⧉ Pop out tab** in the side panel: the tab disappeared
 from its window and no new window appeared.
@@ -3748,7 +1820,7 @@ from its window and no new window appeared.
 window (usually maximised) and 40 px lower, and then the person's window was raised again. The new
 window therefore landed entirely behind the person's window. That is worse than confusing: on Windows a
 window that another window covers completely is occluded, and Chromium stops rendering it unless the
-`WindowOcclusionEnabled` policy is off (§2.8.1) — the opposite of what popping out is for. The
+`WindowOcclusionEnabled` policy is off (the skill (verified-facts.md)) — the opposite of what popping out is for. The
 Engine 1 live test pops out through an agent's call, with an explicit size, in a headless browser
 where no window can cover another, so it could not see this.
 
@@ -3815,7 +1887,7 @@ payload identical to the repository.
 Version 2.0.3 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`; the docs that name the release moved with it.
 
-### 2026-09-24 — v2.0.2: three defects that only a flaky test could find
+## 2026-09-24 — v2.0.2: three defects that only a flaky test could find
 
 A full re-run of the suites on the untouched 2.0.1 tree failed where the same suites had passed twice
 the day before. Three tests were flaky. Chasing each to its root found **three real product defects**
@@ -3851,7 +1923,7 @@ per-(tab, consumer) chain, so the last request wins for the whole of a watch —
 subscription, the watchdog and the screencast — not just the CDP calls. The opposite state needed no race
 at all: when the start rejected, the daemon logged it and still answered `{watching:true}`. It now undoes
 the watcher and answers `{watching:false, problem}`; `desktop/renderer/views/watch.js` shows that reason
-instead of waiting forever for a first frame, and DAEMON_PROTOCOL §6 documents the field.
+instead of waiting forever for a first frame, and DAEMON_PROTOCOL the skill (components-extension.md) documents the field.
 
 **Also in 2.0.2 — the browser close budget, sized from a measurement (`engine/launch.js`).** `close()`
 sends `Browser.close` and waits for a clean exit before it kills the process tree, because a clean exit
@@ -3885,12 +1957,12 @@ interaction assertions catches an accumulating-delay regression that no previous
 **Runs.** `daemon.test.mjs` 32/32 including 11 under load it generated itself, then 96/96 with the new
 launched-watch test. `interaction.test.mjs` 11/11 (6 idle, 5 under 32 CPU hogs on 20 cores) against 0/3
 before. `unittest.mjs`, `selftest.mjs`, `extensiontest.mjs`, the desktop suites and the live suites were
-re-run for this release; the counts are in §7.
+re-run for this release; the counts are in the skill (testing.md).
 
 Version 2.0.2 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`; the docs that name the release or the installer moved with it.
 
-### 2026-09-23 — v2.0.1: the final pass, every suite re-run, and a measurement that nearly cost a switch
+## 2026-09-23 — v2.0.1: the final pass, every suite re-run, and a measurement that nearly cost a switch
 
 The 40 findings of the adversarial review were fixed under the frozen 2.0.0 number. This entry is the
 pass that ran **every** suite on the tree that carries those fixes, and the bump the owner's standing
@@ -4002,12 +2074,12 @@ each suite reported its own cleanup (`leftovers: []`, temp root removed). Port *
 connected to or probed**: it is still held by the owner's v1 bridge (pid 71076, listening since
 2026-09-21), and `setup/matrix.mjs`'s own guard counted `attempts8765: 0`.
 
-### 2026-09-22 — v2.0.0: two engines, one daemon, human input — and what three live rounds found
+## 2026-09-22 — v2.0.0: two engines, one daemon, human input — and what three live rounds found
 
-**The release.** The whole v2 design (§2; phases P0–P8, below) was built as
+**The release.** The whole v2 design (the skill (decisions.md); phases P0–P8, below) was built as
 one release, 2.0.0, by parallel work packages against the contracts in
-[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) (§12 lists who owned which files), then integrated
-and driven through three rounds of live suites and fixes on the owner's workstation. §§1–8 above
+[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) (the skill (SKILL.md) lists who owned which files), then integrated
+and driven through three rounds of live suites and fixes on the owner's workstation. §the skill (overview.md)–8 above
 describe the result; this entry records how it got there. The two 2026-09-22 entries below are earlier
 steps of the same release (the round-2 fixes, and the extension suite's migration). Round numbers here
 are the live suites' rounds; some code comments call the final fix round's own measurements "round 4".
@@ -4020,18 +2092,18 @@ working product; the owner asked for all of them in one release instead of 1.8.0
 | P0 | Relief now: the EXT-01 witness fix, EXT-16 portable tests, fleet policies documented, `minimum_chrome_version` 125 | The witness in G9's isolated world, timed from the end of dispatch; the fixture in `setup/fixtures/`; the browser version in `browser_status`; `docs/INSTALL.md`. The policies are written per user by the desktop wizard (HKCU only, never HKLM, with an undo); `ExtensionInstallForcelist` is described, not set up (no CRX is shipped); `BackgroundTabFreezingEnabled` is read by Chrome only from 155 |
 | P1 | The platform seam (R2/R3), no behaviour change | `platform.js`, `platform-extension.js`, `platform-cdp.js`; the flat TOOLS table and pipeline in `extension/tools/index.js`; the CDP event fan-out in `tools/events.js`. Images decode through `platform.image` inside the launched browser (Node has no decoder and D11 forbids one); the R2 check is in `setup/unit/seam.test.mjs` |
 | P2 | Engine 2: launcher, pipe CDP, the CfT fetcher, in-process tools, a first headless live test | `engine/cft.js` (pinned, hash-verified, `tar` with a JS zip fallback, IPv6 retry, ranged resume), `find.js`, `launch.js`, `pipe-cdp.js`, `profile.js`, `stealth.js`; `setup/engine2-livetest.mjs`. Contexts live in `engine/manager.js`. The switch list differs from the design, each change measured ([engine/README.md](engine/README.md), D-a above). The locked-session run was not done: locking the owner's workstation is not allowed |
-| P3 | Daemon and shim: many agents, ownership, tab registry, handoff, popout; the runner through the daemon; the bridge deleted | `daemon/` (registry, ownership, per-tab queues, global and per-agent halt, handoff, popout, scheduler, evidence, extension update), `mcp/shim.mjs`. `bridge/src/server.js` stays as a forwarder so v1 MCP configs keep working; the shim retries 8 s, not 5; web origins are refused (403); D-c. Schedules run inside the daemon, so they fire without the desktop app. The popout was fixed in 2.0.3 (§8.2) |
+| P3 | Daemon and shim: many agents, ownership, tab registry, handoff, popout; the runner through the daemon; the bridge deleted | `daemon/` (registry, ownership, per-tab queues, global and per-agent halt, handoff, popout, scheduler, evidence, extension update), `mcp/shim.mjs`. `bridge/src/server.js` stays as a forwarder so v1 MCP configs keep working; the shim retries 8 s, not 5; web origins are refused (403); D-c. Schedules run inside the daemon, so they fire without the desktop app. The popout was fixed in 2.0.3 (the skill (gaps.md)) |
 | P4 | Extension v2: modes removed, attach = full access, `chrome.downloads`, isolated-world witness and recorder, popout button | As planned, plus D-b (the stricter level wins; in the extension only the panel's Stealth is a floor) |
 | P5 | Humanize engine, stealth levels, stealth self-test, calibration | `extension/humanize/` (an unpacked extension cannot import outside its folder), the dispatcher `extension/lib/humanize.js`, `engine/stealth.js`, `setup/stealthtest.mjs`, `calibrate_humanize`, [docs/HUMANIZE.md](docs/HUMANIZE.md), [docs/STEALTH.md](docs/STEALTH.md). On Engine 1 stealth applies the input rules only (the debugger infobar changes the viewport on every load) |
 | P6 | Evidence v2: screencast spool with the pointer track, watch stream, WebM export, download verification, bounded evidence | All but the `report.html` frame player and bounded/pageable console and network evidence (EXT-10) |
-| P7 | Desktop shell, installer, updater, MCP registration, extension updater | Electron 44.4.3, electron-builder 26.15.3, electron-updater 6.8.9; the per-user NSIS installer. Unsigned (§8.6); no update feed exists, so the updater is tested with a fake; a real install, UAC prompt, update and MCP registration against real client configs were not exercised |
+| P7 | Desktop shell, installer, updater, MCP registration, extension updater | Electron 44.4.3, electron-builder 26.15.3, electron-updater 6.8.9; the per-user NSIS installer. Unsigned (the skill (backlog.md)); no update feed exists, so the updater is tested with a fake; a real install, UAC prompt, update and MCP registration against real client configs were not exercised |
 | P8 | Background-state matrix, endurance, parallelism limits, docs sync | `setup/matrix.mjs`, `bench.mjs`, `endurance.mjs`; versions, `versionMismatch` and `capabilities` in `browser_status`. Endurance ran 10 minutes per run, not 8 hours; the locked-session and virtual-desktop states were not measured; `capabilities` is configuration, not a probed per-feature set; `maxParallel` stays 8 |
 
 **What was built.**
 
 - **The platform seam** (`extension/lib/platform.js`, `platform-extension.js`, `platform-cdp.js`), and the
   tool runtime moved out of `sw.js` into `tools/index.js` (`runTool`, `status`) and `tools/events.js`,
-  so the same tool modules run in the extension and in the daemon (§4.6).
+  so the same tool modules run in the extension and in the daemon (the skill (constraints-control.md)).
 - **Engine 2** (`engine/`): browser discovery by PE version, the Chrome for Testing fetcher (pinned
   153.0.8010.52, sha256 trust-on-first-use, Range resume, IPv4/IPv6 retry — Google's storage answered
   HTTP 403 over IPv4 from this location), `launchBrowser` over `--remote-debugging-pipe`, `PipeCdp`,
@@ -4058,7 +2130,7 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   migrated; new `engine2-livetest.mjs`, `stealthtest.mjs`, `matrix.mjs`, `bench.mjs`, `endurance.mjs`.
   Docs: ARCHITECTURE_V2, DAEMON_PROTOCOL, STEALTH, HUMANIZE, engine/README, desktop/README.
 
-**Decisions taken during the build** (ARCHITECTURE_V2 §0; D-a answers the owner's requirement that stealth runs be undetectable):
+**Decisions taken during the build** (ARCHITECTURE_V2 the skill (SKILL.md); D-a answers the owner's requirement that stealth runs be undetectable):
 
 - **D-a — the `AutomationControlled` switch, at stealth only.** Measured on Edge 153.0.4234.32, Chrome
   153 and CfT 153.0.8010.52: `--remote-debugging-pipe` itself makes `navigator.webdriver === true` on every
@@ -4080,7 +2152,7 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   mid-task. The extension now says which extension it is (`instanceId`, `loadId`, open tabs); the
   daemon parks a disconnected one for 10 minutes and gives its engine id, handles, claims and names back.
 
-**Deviations from the design, and why** (all recorded in ARCHITECTURE_V2 §0 or in the code that carries them):
+**Deviations from the design, and why** (all recorded in ARCHITECTURE_V2 the skill (SKILL.md) or in the code that carries them):
 
 - `humanize/` lives under **`extension/humanize/`**: an unpacked extension cannot import outside its
   folder; the daemon imports it from there.
@@ -4088,15 +2160,15 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   by v1's `install.ps1` points there.
 - **One release, 2.0.0**, instead of 1.8.0 … 1.14.0: the owner asked for the whole design in one release.
 - **Web origins are refused** (403 on an `http(s)://` Origin): a page in the person's own browser is not
-  local; without it any site could drive every tab (§5).
+  local; without it any site could drive every tab (the skill (security.md)).
 - **`platform.image`** instead of OffscreenCanvas in `visual.js`: Node has no image decoder and v2 has no
   dependencies, so Engine 2 decodes inside a hidden page of the launched browser.
 - Launch switches beyond the designed list ([engine/README.md](engine/README.md)), each with its measurement in `engine/launch.js`: `msImplicitSignin`
   disabled, `--disable-sync`, `--disable-component-update` omitted at stealth and for warm,
   `--disable-frame-rate-limit` for CfT only, `--screen-info` with a taskbar work area.
-- Auto-attach with **`waitForDebuggerOnStart:true`** (the design said `false`), resuming every held target (§4.11).
+- Auto-attach with **`waitForDebuggerOnStart:true`** (the design said `false`), resuming every held target (the skill (constraints-control.md)).
 - Humanize profiles inlined as import-free objects in `extension/humanize/profiles.js` rather than
-  `profiles/*.json` (ARCHITECTURE_V2 §6); calibrated profiles in `platform.storage.local`.
+  `profiles/*.json` (ARCHITECTURE_V2 the skill (components-extension.md)); calibrated profiles in `platform.storage.local`.
 
 **Defects the live suites found, and what was done.** Live round 1: the Engine 1 suite (5 full runs,
 Edge 153.0.4234.32 headless). Round 2: the stealth self-test (3 matrix passes, 50 local runs, 96 public
@@ -4135,13 +2207,13 @@ the round-2 fixes have their own entry below.
   the page's measured scroll delta (round 3: a 2000 px scroll hidden 0.55 s in had delivered 3–6 notches
   and 300–600 px, yet said "never received"). Round 3 re-check: 20/20 hidden rows refused in 7–42 ms with
   nothing reaching the page; after the partial fix, reported px = page px 4/4. The relay-timeout text
-  still guesses a dialog (open, §8.2).
+  still guesses a dialog (open, the skill (gaps.md)).
 - **The witness called delivered input lost, and lost input delivered.** Round 1/2: the verdict was
   timed from arming, so a slow dispatch outran it — an Engine 2 CDP trace showed the witness armed at
   t=20.7 s, ~64 moves and 19 notches at ~1 s each, the press at t=84.4 s, and the click reported
   not-delivered although the page had it (3/3). Round 2 also found presses on a page that cancels
   `pointerdown` reported lost (it gets no `mousedown`), and hovers/clicks that landed on another element
-  after a scroll reported delivered (CfT 22/22 misses). Fix (§4.3a): timed from the end of dispatch,
+  after a scroll reported delivered (CfT 22/22 misses). Fix (the skill (constraints-input.md)a): timed from the end of dispatch,
   10-minute safety net answering `expired`, pressed by `pointerdown` OR `mousedown`, armed on the element
   to report `missed` with what was hit; the delivery state tagged into the error text and carried as
   protocol fields (round 3 found it was not machine-visible). Re-check: a minimized-window Engine 2 click
@@ -4152,7 +2224,7 @@ the round-2 fixes have their own entry below.
   runs, the popup stayed at `url ''`, the opener's next goto timed out. Raw probe on Edge and Chrome 153:
   under browser-level auto-attach with `waitForDebuggerOnStart:false` the click did not return within
   15 s; with no auto-attach, 51 ms; resuming held targets, 37–46 ms. Fix: every target attached with
-  `waitForDebuggerOnStart:true` and resumed after its preparation hook has SENT its commands (§4.11) —
+  `waitForDebuggerOnStart:true` and resumed after its preparation hook has SENT its commands (the skill (constraints-control.md)) —
   36–48 ms in the fixer's probes; the same mechanism made page-opened tabs capture their first load's
   network and carry the persona from their first script. Final: popup checks passed in all 15 stealth
   popup runs; Engine 2 suite 366/0.
@@ -4162,7 +2234,7 @@ the round-2 fixes have their own entry below.
   collapsed to 1.9–8.1 ms (20/22 runs). Ruled out: `--disable-gpu-vsync`, SkiaGraphite/TreesInViz off,
   restored tabs. Fix: `--disable-frame-rate-limit` for CfT only (rAF 17.4 ms; on Chrome/Edge it would
   slow them to 17.4 ms) plus the dispatcher's 80 % interval rule. Measured after: CfT mousemove median
-  16.8–17.3 ms, stealth press holds 60–151 ms (Edge and CfT, round 3). Root cause not isolated (§8.1).
+  16.8–17.3 ms, stealth press holds 60–151 ms (Edge and CfT, round 3). Root cause not isolated (the skill (gaps.md)).
 - **Cross-site iframes ignored the persona.** Round 3: under a de-DE/Europe/Berlin persona the
   out-of-process frame reported locale `de` and the host's own time zone (7/7 runs). Fix: overrides and a
   nested auto-attach sent to the held child's own session (`#prepareChild`); a cross-site popup gets its
@@ -4175,7 +2247,7 @@ the round-2 fixes have their own entry below.
   every level in every run, both engines.
 - **Screenshots were visible to the page.** Round 2: a full-page capture made the page see 1–2 resizes
   and a transient 1×1 viewport in 27/50 runs; an element capture `scrollIntoView`ed and left the page
-  scrolled. Fix (§6.3 `capture.js`): wheel reach + viewport clip; full page refused at stealth, disclosed
+  scrolled. Fix (the skill (components-extension.md) `capture.js`): wheel reach + viewport clip; full page refused at stealth, disclosed
   at human. Round 3: 0 resizes and 0 scrolls at stealth (520 read-tool calls in the sweep with 0
   page-visible change).
 - **Widevine was missing.** Round 3: `requestMediaKeySystemAccess('com.widevine.alpha')` rejected in
@@ -4269,13 +2341,13 @@ copies (19 mutants in round 2, 11 in the interaction review, 18 for the extensio
 panel); each failed the intended test. The version stayed 2.0.0 throughout (the release contract,
 enforced by `version.test.mjs`); the reports record no commits.
 
-**What remains open** is §8: headless detectability by UA, pixelscan on headed Edge, the Engine 1
+**What remains open** is the skill (gaps.md): headless detectability by UA, pixelscan on headed Edge, the Engine 1
 infobar, hidden-tab keys as policy, minimized headed Engine 2 at ~1 frame per 1.5 s, the relay-timeout
 wording and overlap, locked-session/virtual-desktop/8-hour runs not measured, bench/endurance/public
 stealth/full matrix/render check not re-run on the final tree, the unsigned installer and never-exercised
 update server/UAC path, maxParallel 8 vs a measured 12, and the version-bump rule after the release.
 
-### 2026-09-22 — v2 live round 2 fixed: Edge stops signing itself in, the witness says where input landed, a slow browser keeps its rhythm
+## 2026-09-22 — v2 live round 2 fixed: Edge stops signing itself in, the witness says where input landed, a slow browser keeps its rhythm
 
 Two live suites (the stealth self-test, and the P8 bench/matrix/endurance) measured the v2 build and
 found 19 defects. Every one is fixed or answered below; version stays 2.0.0 (release contract).
@@ -4328,7 +2400,7 @@ re-introduced defects each failed them. Live: the stealth self-test (both browse
 configurations), the Engine 2 and isolated live tests, the P8 matrix and bench — results in the
 round's report.
 
-### 2026-09-22 — v2: the extension regression suite migrated and made self-contained (EXT-16)
+## 2026-09-22 — v2: the extension regression suite migrated and made self-contained (EXT-16)
 
 `setup/extensiontest.mjs` was still v1: it imported `bridge/src/*` and `extension/lib/workspace.js`
 (both deleted in v2) and read a FlowSpec from a QA tree outside the repository. Now:
@@ -4339,7 +2411,7 @@ round's report.
 - Tests of removed features went with them: the workspace allowlist and its refusals, the redaction
   rule, `requireTabControl`, Follow mode's target, `migrateModeDefault`, bridge port discovery and
   `normaliseDomains`. Tested in their place: a full-access listing keyed by `tabId`, attach making a
-  tab current, the §4.1 resolution order, `migrateLegacySettings`, one daemon port (the real `g9d` on a
+  tab current, the the skill (constraints-input.md) resolution order, `migrateLegacySettings`, one daemon port (the real `g9d` on a
   held private port exits and names the holder), `/health` CORS for extension origins only, version
   skew through the daemon's router, and a project adapter that still lists `workspaceDomains`.
 - Text greps became behaviour where the code allowed it: video capture on a detached tab (the v1
@@ -4359,10 +2431,10 @@ files, all passed. In a scratch copy of the repo, 18 re-introduced defects each 
 suite (one more mutation changed nothing observable). No version bump: the release contract fixes
 2.0.0 everywhere.
 
-### 2026-09-21 — the v2 design: two engines, one flow (no runtime change)
+## 2026-09-21 — the v2 design: two engines, one flow (no runtime change)
 
 Wrote the design and phase plan for G9 v2 (a planning document, retired in 3.0.2 once its lasting
-content was in §2), after a research and design discussion with the owner. It fixes twelve decisions: no
+content was in the skill (decisions.md)), after a research and design discussion with the owner. It fixes twelve decisions: no
 Chromium fork; the extension stays for authoring (Engine 1) and a launched real Chrome/Edge/Chrome
 for Testing driven over a CDP pipe becomes the execution engine (Engine 2, headless by default); one
 local daemon that any number of agents connect to through an MCP stdio shim; the four control modes,
@@ -4371,18 +2443,18 @@ local trust model); Electron is the desktop shell and installer, never the engin
 input engine with seeded, reproducible pointer/wheel/keyboard behaviour; the cursor rendered in the
 evidence as a pointer track, never in the DOM; stealth as a per-profile level with a self-test.
 
-It recorded the verified Chromium facts behind it (now §2.8): a hidden, minimized, occluded, locked-screen
+It recorded the verified Chromium facts behind it (now the skill (verified-facts.md)): a hidden, minimized, occluded, locked-screen
 or other-virtual-desktop window stops rendering and silently drops `Input.dispatch*`;
 `--disable-backgrounding-occluded-windows` covers occluded and locked but not minimized; new headless
 creates no platform window; Chrome 136+ needs a non-default `--user-data-dir` for remote debugging;
 App-Bound Encryption prevents any other binary from reading the cookies of a Chrome profile. Sources
-are in §2.8.6. Nothing in the runtime changed and no version was bumped; the backlog items
-were absorbed into the phases (their status is §8.5).
+are in the skill (verified-facts.md). Nothing in the runtime changed and no version was bumped; the backlog items
+were absorbed into the phases (their status is the skill (backlog.md)).
 
-### 2026-09-12 — extension improvement backlog (no runtime change)
+## 2026-09-12 — extension improvement backlog (no runtime change)
 
 Wrote an English implementation backlog for the capability audit (retired in 3.0.2; the items
-and their status are §8.5). Its 17 open items cover input
+and their status are the skill (backlog.md)). Its 17 open items cover input
 verification, downloads, ref/frame identity, capture deadlines, frame/shadow coverage, background
 experiments, capture/evidence budgets, HAR fidelity, storage, recovery, multi-client routing,
 Playwright export, portable tests and runtime guidance. Each item includes evidence, source links,
@@ -4390,10 +2462,10 @@ implementation direction and acceptance criteria. Extension-only changes, coordi
 work and platform boundaries are distinguished. No defect was fixed and no version was bumped.
 
 Validation: bridge/MCP 26/26 passed. The extension suite still stops on the missing external QA
-fixture documented in §7; it is not a full pass. Local Markdown links and diff whitespace were
+fixture documented in the skill (testing.md); it is not a full pass. Local Markdown links and diff whitespace were
 checked. Browser behavior was unchanged, so the isolated live suite was not rerun for this document.
 
-### 2026-09-12 — documentation audit of v1.7.21 (no runtime change)
+## 2026-09-12 — documentation audit of v1.7.21 (no runtime change)
 
 Updated README, this architecture reference, runner/README and scripts/README against current code,
 official Chrome/CDP documentation and the targeted Edge audit. No version bump or executable-code
@@ -4415,14 +2487,14 @@ change: the defects below remain open.
   documentation change and still contain some superseded claims.
 
 Validation evidence from this audit: bridge/MCP 26/26 passed; extension suite stopped on the missing
-external QA flow (§7). Documentation links, stale current-reference claims and diff whitespace were
+external QA flow (the skill (testing.md)). Documentation links, stale current-reference claims and diff whitespace were
 checked. No full isolated-browser suite was rerun for documentation-only edits.
 
 Newest first. **Every change to this repo gets an entry.**
 
-### 2026-09-10 — v1.7.0: the panel gets the engine, and three real complaints get answered
+## 2026-09-10 — v1.7.0: the panel gets the engine, and three real complaints get answered
 
-> Historical entry. The input/visibility claims below are superseded by §4.3a and the 2026-09-12
+> Historical entry. The input/visibility claims below are superseded by the skill (constraints-input.md)a and the 2026-09-12
 > audit. Named sessions support addressing, not independent cookie stores or universally reliable
 > background interaction.
 
@@ -4520,7 +2592,7 @@ root of the consuming app's repository (guides, the flow library, an experience 
 tool-gap ledger), not inside the app project. It is written against the behaviour recorded here, so
 a change to this tool still needs an edit there.
 
-### 2026-09-12 (latest) — v1.7.21: three things that were wrong in ways tests could not see
+## 2026-09-12 (latest) — v1.7.21: three things that were wrong in ways tests could not see
 
 All three came from somebody using the thing and describing what they saw.
 
@@ -4564,7 +2636,7 @@ Also: a long flow's `Tasks` recording had an assertion that could never fail —
 "لیست کارها", which is the left-menu entry present on every page, so it passed on `/sites` just as
 happily. Replaced with the route. It now runs 17/17 twice in a row.
 
-### 2026-09-11 — v1.7.20: a run you can watch, and a baseline that knows data from structure
+## 2026-09-11 — v1.7.20: a run you can watch, and a baseline that knows data from structure
 
 Everything here came from one person running the thing and saying what was wrong with it. None of
 it was found by a test.
@@ -4605,7 +2677,7 @@ the very thing the flow exists to catch. A set that grew or shrank is always str
 one-for-one swap can be data. And whatever is paired off is reported as a warning on the run, with
 a sample: an assertion that silently ignored a hundred nodes is not an assertion.
 
-### 2026-09-11 — v1.7.19: the first LONG flows, and the four things they broke
+## 2026-09-11 — v1.7.19: the first LONG flows, and the four things they broke
 
 One long flow per platform, written against real screens rather than the seeded test page. Writing
 them found four gaps that short flows had never touched — which is the argument for writing long
@@ -4643,7 +2715,7 @@ clearing it, opening a task and closing it, with nine checks interleaved).
 Tests: **26/26 bridge, 70/70 extension.** Both suites now resolve two flows per platform, so none of
 the four is the empty-suite green the design exists to prevent.
 
-### 2026-09-11 — v1.7.18: the flaky check was in the harness that checks for flakiness
+## 2026-09-11 — v1.7.18: the flaky check was in the harness that checks for flakiness
 
 Three consecutive runs of the live suite returned **PASS, SKIP and FAIL** from identical code. The
 video-spool check did `sleep(600)` and then asked whether any frames had been captured, which made
@@ -4663,7 +2735,7 @@ composited anything, which is honest; it can no longer report FAIL for a limitat
 
 Tests: **26/26 bridge, 68/68 extension, live CDP green three runs running.**
 
-### 2026-09-11 — v1.7.17: the first thing a user sees after reloading the extension
+## 2026-09-11 — v1.7.17: the first thing a user sees after reloading the extension
 
 Reported from actual use, and the timing is the whole point. Reloading the extension leaves you
 standing on `edge://extensions`, so the very next thing anybody does is press **Attach & Pin** — on
@@ -4685,7 +2757,7 @@ own subject wrongly is one people stop believing.**
 
 Tests: **26/26 bridge, 68/68 extension, 59/59 live CDP.**
 
-### 2026-09-11 — v1.7.16: deleting the measurement nothing read
+## 2026-09-11 — v1.7.16: deleting the measurement nothing read
 
 Housekeeping on v1.7.15, and worth its own entry because of what was deleted rather than added.
 
@@ -4706,11 +2778,11 @@ in a frame will reach for it again.
 
 Tests: **26/26 bridge, 66/66 extension, 59/59 live CDP** — including both cross-origin frame checks.
 
-### 2026-09-11 — v1.7.15: cross-origin iframes, and a `wontfix` that was wrong
+## 2026-09-11 — v1.7.15: cross-origin iframes, and a `wontfix` that was wrong
 
 > Correction from the 2026-09-12 audit: the closed-Shadow-DOM conclusion at the end of this entry
-> was also wrong. Privileged DOM access exposed a closed root in the real-Edge probe (§7).
-> Existing locator/recorder coverage is a separate implementation question (§8).
+> was also wrong. Privileged DOM access exposed a closed root in the real-Edge probe (the skill (testing.md)).
+> Existing locator/recorder coverage is a separate implementation question (the skill (gaps.md)).
 
 The QA ledger said a cross-origin iframe was `wontfix — a browser limit, no amount of development
 removes it`. **That was wrong, and it sat in the ledger for a day because nobody checked it.** The
@@ -4751,10 +2823,10 @@ not to expose the tree and no protocol hands it over.
 
 Tests: **26/26 bridge, 66/66 extension, 59/59 live CDP.**
 
-### 2026-09-11 — v1.7.14: break the network on purpose, and prove the file downloaded
+## 2026-09-11 — v1.7.14: break the network on purpose, and prove the file downloaded
 
 > Correction from the 2026-09-12 audit: interception exists, but the download implementation below
-> calls a `Browser` command unavailable through `chrome.debugger`. Its live watch failed (§7).
+> calls a `Browser` command unavailable through `chrome.debugger`. Its live watch failed (the skill (testing.md)).
 > Earlier source/stub checks did not prove that downloads could be observed through the extension.
 
 The last two open gaps in the QA ledger are closed. Both were things a tester could describe and
@@ -4798,7 +2870,7 @@ into a source of false failures.
 Tests: **26/26 bridge, 66/66 extension, 57/57 live CDP**, plus a real-browser check that the worker
 starts with the new modules loaded.
 
-### 2026-09-11 — v1.7.13: the bridge had been lying about its own version
+## 2026-09-11 — v1.7.13: the bridge had been lying about its own version
 
 `"*"` went live and the first thing it revealed was a bug in the reporting around it. The bridge
 announced **v1.7.4** while `bridge/package.json` said **1.7.12** — because `VERSION` was a
@@ -4829,7 +2901,7 @@ own error message promises.
 
 Tests: **26/26 bridge, 62/62 extension.**
 
-### 2026-09-11 — v1.7.12: the isolated live test, and a third assertion pinned to copy
+## 2026-09-11 — v1.7.12: the isolated live test, and a third assertion pinned to copy
 
 `setup/isolated-livetest.mjs` had not been run this session. It is the only check that drives a
 **real Chrome** — its own profile, its own bridge, the user's browser untouched — so everything
@@ -4854,7 +2926,7 @@ state explaining that the bridge is not connected in this isolated profile.
 
 Tests: **26/26 bridge, 61/61 extension, 57/57 live CDP.**
 
-### 2026-09-11 — v1.7.11: `"*"` — a workspace that is the whole browser
+## 2026-09-11 — v1.7.11: `"*"` — a workspace that is the whole browser
 
 Workspace mode could only ever be as wide as a host list. On a machine dedicated to QA that is
 friction with nothing on the other side of it: the agent should be able to open a new tab, type any
@@ -4889,7 +2961,7 @@ version that is currently running.
 Tests: **26/26 bridge, 61/61 extension.** The two new ones assert that `"*"` and `[]` never
 converge, and that the bridge stops stripping the entry.
 
-### 2026-09-11 — v1.7.10: the last two unproven paths, both now driven end to end
+## 2026-09-11 — v1.7.10: the last two unproven paths, both now driven end to end
 
 (Rewritten in 3.7.0 without the app-side detail of the project that drove it; the tool-side facts are unchanged.)
 
@@ -4920,7 +2992,7 @@ pid actually has the extension, and what to do about it.
 
 Tests: **26/26 bridge, 59/59 extension**, plus the device suite green.
 
-### 2026-09-11 — v1.7.9: dialogs are automatable, and the report is written for the reader
+## 2026-09-11 — v1.7.9: dialogs are automatable, and the report is written for the reader
 
 (Rewritten in 3.7.0 without the app-side detail of the project that drove it.)
 
@@ -4945,7 +3017,7 @@ printing SQL — since 3.7.0 from the project's own `selftestHints`.
 
 Tests: **26/26 bridge, 59/59 extension**, and a clean end-to-end run.
 
-### 2026-09-11 — v1.7.8: the wait budget was being sent where nothing reads it
+## 2026-09-11 — v1.7.8: the wait budget was being sent where nothing reads it
 
 The v1.7.7 fix made the `idle` oracle wait. This one makes the wait it asks for actually arrive.
 
@@ -4963,7 +3035,7 @@ Also worth keeping: an incremental Android build reported success twice without 
 
 Tests: **26/26 bridge, 59/59 extension**, plus three consecutive green device runs.
 
-### 2026-09-11 — v1.7.7: the `idle` oracle never actually waited
+## 2026-09-11 — v1.7.7: the `idle` oracle never actually waited
 
 The v1.7.6 verdict fix was the right fix for the wrong layer. It correctly stopped filing
 `still busy: …` as a product regression — but the run should not have been failing at all.
@@ -4993,7 +3065,7 @@ reads prose is testing the wrong artefact.
 
 Tests: **26/26 bridge, 58/58 extension**.
 
-### 2026-09-11 — v1.7.6: the same verdict rule, written three times, had drifted
+## 2026-09-11 — v1.7.6: the same verdict rule, written three times, had drifted
 
 Found by running the device smoke suite once more after the v1.7.5 fixes: it came back
 **FAIL_PRODUCT**, with `still busy: http:GET /api/session/refresh`. `app.busy` reported `idle: true`
@@ -5017,7 +3089,7 @@ Tests: **26/26 bridge, 57/57 extension**. The new one classifies five real messa
 directions rather than pinning the pattern list, because pinning copy is what broke the suite in
 v1.7.3.
 
-### 2026-09-11 — v1.7.5: the runner could only be run from one directory, and an empty suite passed
+## 2026-09-11 — v1.7.5: the runner could only be run from one directory, and an empty suite passed
 
 Three defects in `runner/g9.mjs`, all found by auditing the finished work rather than by using it,
 and all in the same area: how a run decides *what to run*.
@@ -5061,7 +3133,7 @@ that `loadProject` climbs and stops, that a non-empty selection passes through u
 empty one throws, that *both* platform paths route through the guard, and that the browser path
 reads the suite file.
 
-### 2026-09-10 — v1.7.3: two more, both about honesty rather than function
+## 2026-09-10 — v1.7.3: two more, both about honesty rather than function
 
 **The self-test's port collided with the device bridge's.** `setup/selftest.mjs` used 8799, which is exactly
 the default port of the device QA bridge (docs/DEVICE_BRIDGE.md) that people `adb forward`. Anyone with a device plugged in got
@@ -5082,7 +3154,7 @@ single cause.
 
 Tests: **26/26 bridge, 51/51 extension**, both now passing with a device cable attached.
 
-### 2026-09-10 (later) — v1.7.2: three defects the first live run found
+## 2026-09-10 (later) — v1.7.2: three defects the first live run found
 
 v1.7.0 was written, tested (26/26 + 48/48) and shipped without a browser ever having driven it.
 The first real session found three things no offline suite could have, and each one is the kind
@@ -5125,7 +3197,7 @@ an assertion about.
 
 Tests: **26/26 bridge, 51/51 extension** (three added, one per defect).
 
-### 2026-09-04 (later) — README figures corrected against a re-run
+## 2026-09-04 (later) — README figures corrected against a re-run
 
 No code changed. Three numbers in `README.md` had gone stale while the suites grew and were
 corrected after actually re-running them rather than trusting the file: the extension regression
@@ -5141,7 +3213,7 @@ A consumer-facing QA manual now also documents this tool end to end for non-engi
 `QAAutomationGuide.html` kept in the consuming app's repository. It is written against the
 behaviour recorded here, so a change to the tool's behaviour needs an edit there too.
 
-### 2026-09-04 — v1.6.0 completion: the wizard, A/B, and two normalisation bugs
+## 2026-09-04 — v1.6.0 completion: the wizard, A/B, and two normalisation bugs
 
 Three additions that close the remaining gaps in the plan, plus the fixes the live run forced.
 
@@ -5196,9 +3268,9 @@ after the pinning block, so it saw a page served from a HAR and a console buffer
 navigation — and asserted against the previous section's leftovers. It now navigates first. Test
 ordering is a fixture, not an accident.
 
-### 2026-09-04 — v1.6.0, the tests grew a memory
+## 2026-09-04 — v1.6.0, the tests grew a memory
 
-Everything in §8c. The short version: a recorded flow now remembers what it
+Everything in the skill (regression-memory.md). The short version: a recorded flow now remembers what it
 normally does, and reports anything new or newly missing even when every
 assertion passes.
 
@@ -5275,7 +3347,7 @@ unchanged world before it is tested against a changed one.** Both bugs were invi
 looking at whether real changes were caught — they only showed up in the "nothing changed, so
 nothing should be reported" check.
 
-### 2026-09-01 — v1.5.4, a script that drives the extension without an agent
+## 2026-09-01 — v1.5.4, a script that drives the extension without an agent
 
 `scripts/Save-TelegramImages.ps1` walks a Telegram Web channel backwards and
 archives every photo, named from the post's own `data-timestamp`. It speaks MCP
@@ -5303,7 +3375,7 @@ the port in its side panel, so a script cannot run while an editor's MCP client
 holds that port — the extension is talking to that one. The script detects this
 and refuses with an explanation rather than hanging. Giving the bridge an HTTP
 endpoint for tool calls would remove the restriction and was deliberately NOT
-done: any web page can POST to localhost, and §5's Origin check is the primary
+done: any web page can POST to localhost, and the skill (security.md)'s Origin check is the primary
 defence precisely because pages must not be able to issue commands.
 
 Verified: PowerShell's MCP layer (spawn, initialize, notifications/initialized,
@@ -5312,7 +3384,7 @@ the port guard refuses correctly; and every page-side query in the script was
 run against the live channel through the agent before being written into it.
 The full run needs the MCP client closed, so it is the user's to make.
 
-### 2026-09-01 — v1.5.3, the scroll that worked and said it had not
+## 2026-09-01 — v1.5.3, the scroll that worked and said it had not
 
 Asked "so is it done, are there no bugs left?" — and the honest way to answer
 that is to go and look. A scroll on a real Instagram profile came back
@@ -5334,7 +3406,7 @@ branch never executes, and the one scroll that does run (during the video
 capture) never asserts that the page moved. A check that never runs is not
 coverage.
 
-### 2026-09-01 — v1.5.2, the witness accused a working action
+## 2026-09-01 — v1.5.2, the witness accused a working action
 
 Found by using the tool for something real: posting a birthday carousel to
 Instagram. The caption typed perfectly and `browser_interact` reported a
@@ -5369,10 +3441,10 @@ test page back to the front, which is also what a real user's tab looks like.
 0 failed, over three consecutive runs — including the tab-video frame spool,
 which needed a tab that is actually being painted and so had been skipped.**
 
-### 2026-09-01 — v1.5.1, the live test runs, and three browser stalls it found
+## 2026-09-01 — v1.5.1, the live test runs, and three browser stalls it found
 
 > Historical environment observations. The later live suite sometimes receives screencast frames
-> in headless mode; zero frames is not universal. Current capture/input evidence is in §§4.3a and 7.
+> in headless mode; zero frames is not universal. Current capture/input evidence is in §the skill (constraints-input.md)a and 7.
 
 `setup/isolated-livetest.mjs` had never once passed. Making it work took fixing
 why it could not connect, and then the real browser told us three things no
@@ -5410,7 +3482,7 @@ ZERO — the command succeeds, frames never arrive, and the only symptom was an
 empty video discovered long after the bug had gone. `video_start` now warns
 immediately when the tab is not visible, and `video_stop` explains an empty
 capture instead of returning a bare zero. This is the same shape as the input
-problem in §4.3a: the browser accepts the request and quietly does nothing.
+problem in the skill (constraints-input.md)a: the browser accepts the request and quietly does nothing.
 
 **The harness can hear the extension now.** A failing run prints the service
 worker's own console and exceptions. Three runs were spent guessing at a hang
@@ -5426,7 +3498,7 @@ extension has no other way to confirm the reload took.
 0 failed / 1 skipped, three consecutive runs.** The skip is the video frame
 spool, which headless cannot produce; it needs a headed run.
 
-### 2026-09-01 — v1.4.1, the overflow finding, finished
+## 2026-09-01 — v1.4.1, the overflow finding, finished
 
 Live verification of v1.4.0 caught its own overflow fix only half working, so
 this is the second half plus the version discipline that should have carried it.
@@ -5453,10 +3525,10 @@ extension is loaded unpacked and reloaded by hand, and the version in
 first overflow fix without a bump, and the user reloaded with no way to tell
 whether the new code was in. Small changes take the patch segment.
 
-### 2026-09-01 — v1.4.0, the tools were reporting work they had not done
+## 2026-09-01 — v1.4.0, the tools were reporting work they had not done
 
 > Historical diagnosis, not current certification. The generic input witness is broken again in
-> v1.7.21, and the audit found working background input in headless Edge. See §§4.3a and 8 for the
+> v1.7.21, and the audit found working background input in headless Edge. See §the skill (constraints-input.md)a and 8 for the
 > actual defect and the headed states that still need testing.
 
 A full audit — every source file read, all three suites run, and the tool driven
@@ -5499,7 +3571,7 @@ because `select` reported it.
 state write, activity entry, console line and network record in the extension
 hangs behind it. The trigger is one click: the "browser is being debugged"
 infobar's Cancel button fires `onDetach`. All three now reserve state under the
-lock and talk to CDP outside it. §4.1's rule is now enforced by a test.
+lock and talk to CDP outside it. the skill (constraints-input.md)'s rule is now enforced by a test.
 
 **Connection status was overwriting configuration.** `setState` mirrored the
 whole `bridge` object to `storage.local` whenever a patch mentioned `bridge` —
@@ -5576,7 +3648,7 @@ throughout, before and after. They were not wrong; they were testing the layers
 where the bugs were not. The interaction bug needed a headed browser and a
 background tab, and nothing automated here has ever run in one.
 
-### 2026-09-01 — v1.3.0, QA tests must prove outcomes
+## 2026-09-01 — v1.3.0, QA tests must prove outcomes
 
 One deliberately combined phase: repair every non-security correctness finding
 from the review, add the QA capabilities that fit the grouped-tool architecture,
@@ -5636,13 +3708,13 @@ actual MCP/WS/CDP/panel chain. `install.ps1` and package scripts run both
 non-browser suites. Final pre-release results: bridge/MCP **26/26**, extension
 **15/15**, isolated Edge **42/42**, plus panel render and Automation interaction.
 
-**Scope recorded, not rediscovered.** §5 now makes the trusted-local deployment
+**Scope recorded, not rediscovered.** the skill (security.md) now makes the trusted-local deployment
 decision explicit. Request interception/fault injection and download verification
 were not added superficially; their reliable lifecycle/permission work remains
-documented in §8. Direct tracker integrations remain agent-owned and generic
+documented in the skill (gaps.md). Direct tracker integrations remain agent-owned and generic
 evidence/export is the integration surface.
 
-### 2026-09-01 — v1.2.3, upload only worked on pages nobody had styled
+## 2026-09-01 — v1.2.3, upload only worked on pages nobody had styled
 
 Found by using the tool for something real rather than testing it: posting to
 Instagram end to end. Everything else held — the design was rendered in the
@@ -5672,7 +3744,7 @@ is exactly the friction the fix removes.
 **Not yet verified live:** the fix landed after the Instagram session, so it has
 been read and not run. First thing to prove next session.
 
-### 2026-09-01 — v1.2.2, replay at the pace it was recorded
+## 2026-09-01 — v1.2.2, replay at the pace it was recorded
 
 Three corrections from the first real use of the recorder, all reported by the
 user watching it replay.
@@ -5705,7 +3777,7 @@ follows it — every element-bound step scrolls its own target into view anyway.
 What survives is the case that meant something: the user scrolled to look at
 something and stopped there.
 
-### 2026-09-01 — v1.2.1, three jobs in three places, and an old mistake repeated
+## 2026-09-01 — v1.2.1, three jobs in three places, and an old mistake repeated
 
 **Replay was broken from the moment it shipped.** `await import()` inside the
 service worker — disallowed on `ServiceWorkerGlobalScope` by spec — so every
@@ -5738,13 +3810,13 @@ must paste into a description and truncate. `page-fragment.html` is the one that
 cannot be recovered later — the DOM around the element under suspicion, gone the
 moment the tab moves on.
 
-### 2026-09-01 — v1.2.0, recorder, replay, and issue capture
+## 2026-09-01 — v1.2.0, recorder, replay, and issue capture
 
-The three subsystems designed in §8b, built. 12 tools → 14: `browser_recording`
-and `browser_issue`, grouped rather than flat, keeping §4.4's budget (~4.7k
+The three subsystems designed in the skill (recorder.md), built. 12 tools → 14: `browser_recording`
+and `browser_issue`, grouped rather than flat, keeping the skill (constraints-input.md)'s budget (~4.7k
 tokens of definitions, against the 18k `chrome-devtools-mcp` spends).
 
-`lib/locators.js` is the core, and §8b explains why. Verified live before
+`lib/locators.js` is the core, and the skill (recorder.md) explains why. Verified live before
 anything was built on top of it: the names it generates match `browser_snapshot`
 exactly on all five controls of the test page, and all three recorded elements
 survived a simulated redeploy that regenerated every id, replaced every class
@@ -5768,14 +3840,14 @@ interesting mistakes live — a double click arrives as click, click, dblclick,
 and typing "admin" arrives as five input events — and keeping it in the
 extension makes it ordinary code that can be tested without a browser.
 
-### 2026-08-31 — v1.1.0, the stable base
+## 2026-08-31 — v1.1.0, the stable base
 
 Nineteen patch versions of finding and fixing, driven by actually running the
 tool rather than reading it. All twelve tools have now been exercised live
 against Edge, on both the seeded test page and a real heavy application. This is
 the baseline that feature work starts from — hence the minor bump.
 
-**Two deliberate omissions closed, both flagged in §8 since v1.0.0.**
+**Two deliberate omissions closed, both flagged in the skill (gaps.md) since v1.0.0.**
 
 - `scripting` and `downloads` are gone from the manifest. Neither was ever
   called; grep confirms no reference in any module. They cost the user two extra
@@ -5799,7 +3871,7 @@ the actual damage. Two lessons: **normalise line endings after editing the
 `.ps1`**, and **`PSParser::Tokenize` is not a parse check** — use
 `Language.Parser::ParseFile`, which is what caught it.
 
-### 2026-08-31 — v1.0.19, follow mode, and the fourth door
+## 2026-08-31 — v1.0.19, follow mode, and the fourth door
 
 First test in **follow** mode. The boundary held — `browser_tabs action:"open"`
 was refused with the mode named — and two bugs showed up that only exist in that
@@ -5837,7 +3909,7 @@ question `resolveTarget()` asks, and the listing marks the effective target with
 For the tool whose entire job is "tell the agent where it is", describing the
 wrong page is the only error that matters.
 
-### 2026-08-31 — v1.0.18, detach batched, and made measurable
+## 2026-08-31 — v1.0.18, detach batched, and made measurable
 
 v1.0.17 fixed the banner; the user reported it now clears but takes 5–10
 seconds. Part of that was mine.
@@ -5860,7 +3932,7 @@ is nothing here to fix; if it reads seconds, it is ours. Measuring cost one
 line, and the alternative was another round of speculation about a component
 whose timing we had never observed.
 
-### 2026-08-31 — v1.0.17, "the banner didn't go away when I detached"
+## 2026-08-31 — v1.0.17, "the banner didn't go away when I detached"
 
 Reported by the user, and the right thing to notice: they could see the "browser
 is being debugged" banner while the panel showed nothing attached. Two real bugs
@@ -5907,7 +3979,7 @@ tree came back clean and legible, `truncated: true` honest, names and refs
 intact. Deliberately kept small: it is the user's live logged-in account, not a
 fixture, and there is no reason to page their feed into a transcript.
 
-### 2026-08-31 — v1.0.16, a parameter that read as working and did nothing
+## 2026-08-31 — v1.0.16, a parameter that read as working and did nothing
 
 Both v1.0.15 fixes verified on the fields that defeated the old code: `clear`
 now replaces (`123456cd78` → `9090`) on the key-filtered input, and on a field
@@ -5916,7 +3988,7 @@ typed"* — leaving the value untouched rather than appending to it.
 
 **Two design claims measured, both hold.** `browser_network status:"pending"`
 returns a genuinely in-flight request (`status: null`, `durationMs: null`). And
-§4.3's drag claim: dragging a `draggable="true"` button produced the full native
+the skill (constraints-input.md)'s drag claim: dragging a `draggable="true"` button produced the full native
 sequence — `dragstart`, seven `drag`, `dragenter`, `dragover`, `drop`,
 `dragend`. Chromium promotes the interpolated mouse moves into a real HTML5
 drag; a single source→target jump would not. `mouseup: 0` on the page's own
@@ -5948,7 +4020,7 @@ indistinguishable from one that works** until someone compares two values of it.
 `emulate reset` and `cleared: true` over-claimed an *effect*; this over-claimed
 a *control*. Both are only visible if you check the result against the request.
 
-### 2026-08-31 — v1.0.15, "cleared: true" was not true
+## 2026-08-31 — v1.0.15, "cleared: true" was not true
 
 Both v1.0.14 fixes verified: the cross-origin cookie read is refused with the
 mode named, and `screenshot area:"element"` now returns the actual Sign in
@@ -5956,7 +4028,7 @@ button instead of a blank rectangle. Also confirmed live: `emulate` offline
 (`navigator.onLine: false`, fetch failed) and manual `width`/`height`,
 `key` with `repeat: 3` (three keydowns), and `F2` → `code: "F2"`, `keyCode: 113`.
 
-**§4.3's central claim, measured for the first time.** A field with a
+**the skill (constraints-input.md)'s central claim, measured for the first time.** A field with a
 `keydown` filter that rejects non-digits:
 
 | mode | typed | landed |
@@ -5964,7 +4036,7 @@ button instead of a blank rectangle. Also confirmed live: `emulate` offline
 | per-character (default) | `12ab34` | `1234` — filter respected |
 | `fast: true` | `56cd78` | `cd` got through — filter bypassed |
 
-That is exactly the trade-off §4.3 describes, and it is now evidence rather
+That is exactly the trade-off the skill (constraints-input.md) describes, and it is now evidence rather
 than reasoning. `insertText` is one IME-style insertion; the page never sees
 per-key events and never gets to reject anything.
 
@@ -5981,7 +4053,7 @@ Two changes, and the second matters more than the first:
 - Selection now goes through the DOM (`this.select()`), not a key chord.
   Selecting is not an edit, so doing it directly costs nothing a framework needs
   to observe — the Delete that follows is still a real trusted key event, and
-  that is what raises `input`/`change`. This is not a retreat from §4.3: the
+  that is what raises `input`/`change`. This is not a retreat from the skill (constraints-input.md): the
   edit stays trusted, only the selection stops being blockable.
 - The clear is **verified**. If the field still holds text, the tool throws and
   names what is left, and types nothing — because typing after a failed clear
@@ -6000,7 +4072,7 @@ claims an effect, check the effect.
 first and would not have swallowed the chord. The fix is worth having anyway:
 it makes clearing independent of whatever the page does with keydown.)*
 
-### 2026-08-31 — v1.0.14, the safety boundary had a third door
+## 2026-08-31 — v1.0.14, the safety boundary had a third door
 
 All v1.0.13 fixes verified live. Extracted text is intact — *"G9 Agent Test
 Page"*, *"/api/missing"*, *"browser_interact"*, every "s" present. `inspect
@@ -6056,7 +4128,7 @@ the messages a page has already produced; `Network.enable` does not replay past
 requests. That asymmetry is real, is already documented for the agent in
 `INSTRUCTIONS`, and explains a confusing pair of numbers.
 
-### 2026-08-31 — v1.0.13, a regex that ate every letter "s"
+## 2026-08-31 — v1.0.13, a regex that ate every letter "s"
 
 Second full sweep. The v1.0.12 fixes all held — navigating from the noisiest
 site available to the test page produced **6 console errors and 1 warning**
@@ -6120,7 +4192,7 @@ when it handles a dialog and when CDP reports there is none, so the recovery the
 error message already names always works. `browser_dialog` being exempt from the
 guard is what makes it the escape hatch.
 
-**Correction to §8:** it claimed "SPA route changes via `pushState` invalidate
+**Correction to the skill (gaps.md):** it claimed "SPA route changes via `pushState` invalidate
 all refs". Only path changes do. `resolveRef` compares URLs with the hash
 stripped, so hash routing — `#/orders/42`, the common SPA case — keeps its refs,
 which is the correct behaviour and better than documented. Verified both ways.
@@ -6130,7 +4202,7 @@ always block. Whether Chromium surfaces or auto-answers a dialog depends on
 window focus and prior dialogs on that page. The guard was verified instead with
 a `setTimeout`-scheduled `alert`, which blocks deterministically.
 
-### 2026-08-31 — v1.0.12, a full sweep of every tool, and the five it broke on
+## 2026-08-31 — v1.0.12, a full sweep of every tool, and the five it broke on
 
 First systematic pass over the whole toolset against the test page rather than
 one tool at a time. Everything below was found in a single sweep.
@@ -6164,7 +4236,7 @@ errors and 469 warnings, nearly all belonging to the site we had left.
 Fixed with `loaderId`, which is the honest key: every request of a document
 carries the same one, including the document request itself. On main-frame
 `Page.frameNavigated`, `pruneToLoader()` keeps exactly the new document's
-requests and drops the console. This also closes the §8 limitation recorded in
+requests and drops the console. This also closes the the skill (gaps.md) limitation recorded in
 v1.0.9 — **click-driven navigation is now handled too**, since it commits
 through the same event, as is the internal reload in `diagnose.performance`.
 Same-document `pushState` raises `Page.navigatedWithinDocument` instead, so SPA
@@ -6199,14 +4271,14 @@ width (1572) while `clientWidth`, `screen.width`, `visualViewport.width`, and
 `outerWidth` all correctly report 393. That is Chromium behaviour. An agent
 checking `innerWidth` alone will misread it.
 
-### 2026-08-31 — v1.0.11, the trust surface was lying
+## 2026-08-31 — v1.0.11, the trust surface was lying
 
 Reported by the user: pressing "Attach & Pin current tab" no longer showed the
 tab in the panel. `browser_status` at the same moment returned a fully attached
 tab, so the agent side was correct and only the panel was wrong — the panel was
 showing "No tab attached yet" about a tab the agent was actively driving.
 
-That is the worst possible thing for this particular component. §4.5 makes the
+That is the worst possible thing for this particular component. the skill (constraints-control.md) makes the
 panel the trust surface: the user's evidence of what the agent is allowed to
 touch and what it has done. A panel that silently shows stale state is worse
 than one that shows an error, because it invites exactly the wrong conclusion.
@@ -6242,7 +4314,7 @@ v1.0.4 logged to a console nobody reads, v1.0.8 died before it could speak, and
 here the panel caught the exception and dropped it. The pattern to watch for is
 not a missing message — it is a `catch` with nothing in it.
 
-### 2026-08-31 — v1.0.10, the fix for #3 moved the bug instead of removing it
+## 2026-08-31 — v1.0.10, the fix for #3 moved the bug instead of removing it
 
 Found by re-testing v1.0.9 live rather than by reading the diff. The v1.0.9
 per-severity budget was a real improvement and did not solve the problem it was
@@ -6281,7 +4353,7 @@ reads more correct and behaves identically. **Re-test the fix, not just the
 bug** — a fix that changes the mechanism without changing the outcome is the
 easiest kind to ship.
 
-### 2026-08-31 — v1.0.9, the first real live run, and what it caught
+## 2026-08-31 — v1.0.9, the first real live run, and what it caught
 
 The first session where an agent actually drove this tool against the test page.
 It closed the oldest open gap and immediately found three bugs that no amount of
@@ -6299,7 +4371,7 @@ unlabelled password input, `2780px content in 1511px viewport`, and
 **1. `checkObscured()` had a false negative — the worst class of bug this
 codebase has.**
 
-§4.3 says silent misclicks are the worst possible failure and the check is
+the skill (constraints-input.md) says silent misclicks are the worst possible failure and the check is
 "deliberately strict". It was not. Clicking the deliberately-covered button
 succeeded, and returned a cheerful `clicked: button "You cannot click me"`.
 
@@ -6347,7 +4419,7 @@ share a `resetPageState()` that does both. Clearing happens **before**
 navigation itself, so a clear afterwards would throw away the single most
 useful record.
 
-Still open, and recorded in §8: navigation caused by a *click* goes through
+Still open, and recorded in the skill (gaps.md): navigation caused by a *click* goes through
 `Page.frameNavigated`, which does not reset the buffers. Doing it there is not a
 one-line change, because the document request arrives before the event.
 
@@ -6376,7 +4448,7 @@ page that exercises them. `checkObscured` in particular reads correctly — the
 bug is in the browser API's contract, not in the logic. **Reading code finds
 different bugs than running it, and neither substitutes for the other.**
 
-### 2026-08-31 — v1.0.8, a taken port looked like a broken server
+## 2026-08-31 — v1.0.8, a taken port looked like a broken server
 
 Found immediately after v1.0.7, and **caused by me**: while verifying that the
 configured path started a working bridge, I ran one in a background shell and
@@ -6432,7 +4504,7 @@ usually not the component that caused it, and it is usually not wrong.** Before
 changing the reporter, prove the thing it is reporting is false. `curl /health`
 and a process list beat reading source code, every time so far.
 
-### 2026-08-31 — v1.0.7, the safety boundary had a side door
+## 2026-08-31 — v1.0.7, the safety boundary had a side door
 
 A full read-through of the codebase against this file, at the user's request,
 before starting a round of feature work. Seven findings, all fixed here. Two of
@@ -6462,7 +4534,7 @@ passes through it.
 - `tools/tabs.js` — `pinTab(tabId, { clearHalt })`. Only the panel's own
   `attachActive` / `attachTab` commands pass it. A stop is a user decision.
 
-The general lesson, recorded in §4.5: a permission check that lives at one layer
+The general lesson, recorded in the skill (constraints-control.md): a permission check that lives at one layer
 only is a permission check with a way around it. The question to ask is not "is
 this checked" but "where else can this capability be reached".
 
@@ -6541,7 +4613,7 @@ still serving `/health`. **20 assertions → 22.**
   Set).
 - `tools.js` header said "11 tools"; there are 12. `browser_navigate`'s
   `timeoutMs` schema advertised a 15000 default while `goto`/`reload` use 30000.
-- README's repo-layout block omitted `livetest.mjs`; §3 here omitted
+- README's repo-layout block omitted `livetest.mjs`; the skill (overview.md) here omitted
   `setup/mcp.example.json`. `.gitignore` did not cover `.vs/`.
 
 `INSTRUCTIONS` and the affected tool descriptions now state the enforced
@@ -6574,9 +4646,9 @@ code.
 Left as a rough edge rather than fixed: `install.ps1` could write `.mcp.json`
 directly instead of asking for a copy-paste. That is the real fix for the class,
 but it writes into the user's project root, so it should be a deliberate choice
-rather than a side effect. See §8.
+rather than a side effect. See the skill (gaps.md).
 
-### 2026-08-31 — v1.0.6, livetest ergonomics
+## 2026-08-31 — v1.0.6, livetest ergonomics
 
 Both changes come from the user asking "why does it say Bridge offline right
 after your tests pass — is that normal?" It is normal, and that it needed
@@ -6604,7 +4676,7 @@ Still skipped, and still the one real gap: the six seeded defects in
 `setup/testpage.html`, plus trusted-event login and obstruction detection. Every
 live run so far has been against `time.ir`, which cannot exercise them.
 
-### 2026-08-31 — v1.0.5, serialized state writes
+## 2026-08-31 — v1.0.5, serialized state writes
 
 Found while re-reading `state.js` during the v1.0.4 follow-up, not from a
 reported symptom — but it is a genuine correctness bug, so it is recorded here.
@@ -6629,7 +4701,7 @@ are small and infrequent.
 This is the kind of bug that would have surfaced later as rare, unreproducible
 state corruption under a busy agent session. Worth fixing before that happened.
 
-### 2026-08-31 — v1.0.4, two bugs from the user's own install
+## 2026-08-31 — v1.0.4, two bugs from the user's own install
 
 Both surfaced from screenshots of the Edge extensions page after a reload.
 
@@ -6670,7 +4742,7 @@ Worth stating plainly for future readers: **a red entry in the extension error
 console does not mean the extension is broken.** When the bridge is not running
 it is the correct, expected report. Do not "fix" it by swallowing the error.
 
-### 2026-08-31 — v1.0.3, first live CDP run
+## 2026-08-31 — v1.0.3, first live CDP run
 
 `setup/livetest.mjs` added: a live counterpart to the self-test that acts as the MCP client itself, so real CDP can be exercised without configuring any agent. First run was against **Edge** on `https://www.time.ir/` — a heavy production Next.js site with RTL Persian content, which is a far better stress test than the synthetic test page.
 
@@ -6698,7 +4770,7 @@ Also fixed: `livetest.mjs` was spreading its internal `__image` handle into ever
 
 **Still unverified:** the six deliberate defects in `setup/testpage.html`, because the attached tab was time.ir. Attach the test page and re-run `livetest.mjs` to close that gap.
 
-### 2026-08-31 — v1.0.2, the bridge killed itself on startup
+## 2026-08-31 — v1.0.2, the bridge killed itself on startup
 
 Reported as a WebSocket error in the extension console:
 
@@ -6734,7 +4806,7 @@ Origin validation accepted a genuine extension origin — the security model wor
 
 Lesson: a process that binds a port and then exits looks identical, from the client side, to a process that never started. The error surfaced two layers away from its cause.
 
-### 2026-08-31 — v1.0.1, first-connection path fix
+## 2026-08-31 — v1.0.1, first-connection path fix
 
 Found on the user's first real install attempt: **the side panel's "copy guide" button emitted a literal `<path-to>` placeholder** (`panel.js` `buildSnippet`). It is the most convenient copy path in the whole UI, so it is what the user actually used — and Node failed with "Cannot find module", so the MCP server never started and no tools appeared.
 
@@ -6748,11 +4820,11 @@ Root cause: the extension cannot know where the repo lives on disk. Rather than 
 
 Lesson worth keeping: a placeholder that *looks* like a path is worse than one that shouts. The failure surfaced at the point of highest user trust — the copy button — and cost a whole install cycle.
 
-### 2026-08-31 — v1.0.0, initial build
+## 2026-08-31 — v1.0.0, initial build
 
 Complete implementation in one pass.
 
-- Researched and chose the extension + `debugger` architecture over WebDriver and external CDP (§2).
+- Researched and chose the extension + `debugger` architecture over WebDriver and external CDP (the skill (decisions.md)).
 - Extension: manifest, service worker router, 4 lib modules, 9 tool modules, side panel, welcome page, generated icons.
 - Bridge: zero-dependency MCP server, RFC 6455 WebSocket server, 12 tool schemas, agent instructions.
 - Setup: `install.ps1`, 15-assertion self-test, static server, test page with 6 deliberate defects.
@@ -6768,38 +4840,3 @@ Bugs found and fixed during review, before any live run:
 6. Self-test had two false failures from handler-registration order; replaced with a single dispatcher plus a responder map.
 
 ---
-
-## Rules for changing this codebase
-
-**A change that is not recorded here did not happen.**
-
-When you change anything:
-
-1. Make the change.
-2. Add a **Change log** entry above — date, what changed, why. Include bugs found and fixed; that history is more valuable than the diff.
-3. Update the affected section of this file (architecture, component reference, gaps). When a signature or a message changes, update [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) or [docs/DAEMON_PROTOCOL.md](docs/DAEMON_PROTOCOL.md) in the same change.
-4. The version is one string, in `package.json`, mirrored in `extension/manifest.json` and `desktop/package.json` (and `desktop/package-lock.json`); `setup/unit/version.test.mjs` fails when they disagree. Bump it on every change — that is how the owner knows a reload took effect. No test pins a literal number: they all compare the files with each other and with `lib/version.mjs`, so a bump is four JSON edits and nothing else (the lock file is compared too, since `npm ci` in desktop/ installs from it).
-5. Adding a tool means **four** edits: `extension/tools/index.js` (`TOOLS`), `mcp/tools.js` (schema; and `daemon/router.js` if the daemon answers it itself), the README table, and §4.4/§6 here. Prefer a new action on an existing tool.
-6. Run what the change needs (§7.0): `npm run check` runs the offline checks the changed files reach and names the live suites the change calls for. Run those live suites (`--live`) when it names them for input, perception, launching or the seam, and before a release; `npm run check:all` before handing over a change that touched several areas; the installer build (`cd desktop && npm run build:win && npm run test:packaged`) only for a change in `desktop/` or a build the owner will install. A new module a check cannot reach makes `check.test.mjs` fail: add it to that check's `reads` or to NO_CHECK in `setup/check-plan.mjs`. The self-test asserts the tool count, so it fails until everything is updated. Update the assertion last, deliberately — not reflexively. Before a step that takes more than a minute, say what it is and how long it should take.
-7. Test safely: a temp `G9_HOME`, temp profiles, random ports in 18000–18999, never port 8765, never a person's browser profile, registry or MCP client config, no on-screen windows, and kill only processes the test started.
-8. If you remove a deliberate omission from §8, say so and explain what changed.
-9. **TEMPORARY — remove in a later version: the suggestions box (added in 3.6.0).** For the 3.6 line
-   only, on the company's machines, agents send what G9BrowserAgent is missing to one place so that
-   developers' and QA's needs are collected (owner's decision, 2026-10-12). **At every release after
-   3.6.0, remind the owner and, once they agree, remove all of it:** `browser_issue action:"feedback"`
-   (`daemon/router.js #feedback` and its dispatch line; the `feedback` enum value and the `category`
-   and `tool` properties of `browser_issue` in `mcp/tools.js`); rule 6 of the core instructions
-   (`mcp/tools.js` INSTRUCTIONS, "A tool missing or misbehaving?") and the "Feedback about G9BrowserAgent
-   itself" section of the issues guide (`mcp/guides.js`); the `feedbackUrl` setting and its validation (`daemon/settings.js`); the
-   `G9_FEEDBACK_URL` override; the daemon test "(3.6) browser_issue feedback …"
-   (`setup/unit/daemon.test.mjs`); and the mentions in README, REFERENCE and this file. The box itself
-   is a small service on the company's server (a POST endpoint, 5000 characters per suggestion, 100
-   suggestions an hour in all); retiring it there is the server owner's step, not this repository's.
-10. **Agent-facing text is layered (3.8, `mcp/guides.js`).** The core (`INSTRUCTIONS`) stays under 2,048
-   characters and holds only what an agent must never miss plus the guide index; a tool description stays
-   under 700 characters (what it is for, its one pitfall, its guide); everything else goes into the topic
-   guide for that work, and per-argument detail into the schema (the per-tool reference is generated from
-   it). `setup/unit/guides.test.mjs` enforces the sizes and that every tool, action and topic a guide names
-   exists. A new capability is not finished until the guide that covers its work explains it.
-
-**Do not simplify past the constraints in §4** without recording why. Each one exists because the obvious approach fails in a specific, non-obvious way.

@@ -104,7 +104,9 @@ function track(child) {
 class Mcp {
   constructor(script, env, name) {
     this.name = name;
-    this.child = track(spawn(process.execPath, [script], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }));
+    // cwd is a temp folder: the shim walks up from its cwd for a g9.project.json, and a checkout that sits inside
+    // another project's repository would otherwise hand that project to the daemon.
+    this.child = track(spawn(process.execPath, [script], { cwd: os.tmpdir(), env: { ...process.env, G9_PROJECT: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }));
     this.pending = new Map();
     this.id = 1;
     this.buffer = '';

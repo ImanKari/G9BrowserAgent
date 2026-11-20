@@ -46,7 +46,7 @@ async function bridge({ knows = true } = {}) {
       res.end(JSON.stringify({ ok: true, result: {} }));
     });
   });
-  // A random port in 18000-18999 (AIGuide rule 7: never 8765, never an OS-chosen port), retried when taken.
+  // A random port in 18000-18999 (.agents/skills/g9-browser-agent/references/working.md rule 7: never 8765, never an OS-chosen port), retried when taken.
   for (let attempt = 0; ; attempt++) {
     const candidate = 18000 + Math.floor(Math.random() * 1000);
     const bound = await new Promise((resolve, reject) => {

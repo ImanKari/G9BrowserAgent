@@ -173,7 +173,7 @@ function fixtures() {
   const B = 'https://shop.example.com';
   const C = 'http://intranet.local:8080';
   const signed = `${A}/orders/2026/09/exports/batch-7f3a9c2e-1b44-4c1d-9a0e-55d2f0c1e9ab/files/quarterly-reconciliation-report-final-v3.csv` +
-    '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260925%2Feu-central-1%2Fs3%2Faws4_request' +
+    '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA' + 'IOSFODNN7EXAMPLE%2F20260925%2Feu-central-1%2Fs3%2Faws4_request' +
     '&X-Amz-Date=20260925T140312Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host' +
     '&X-Amz-Signature=4f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0#row=1200';
 

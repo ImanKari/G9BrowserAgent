@@ -12,11 +12,11 @@ session there is an ordinary `agent` connection: its own WebSocket, hello and na
 wire changed for it. The close reason of an agent's socket is logged ("MCP session ended", "…idle",
 "shim exiting").
 
-**Synced with the code on 2026-09-26 (v3.2.0: the HTTP front end above, viewers and the watch window §10, flow libraries per project and site, approvals beside flows §5; 3.1.0 added the reload-on-connect note; 3.0.0 was the side panel, U1–U10 in AIGuide §6.10).** Every message, field and
+**Synced with the code on 2026-09-26 (v3.2.0: the HTTP front end above, viewers and the watch window §10, flow libraries per project and site, approvals beside flows §5; 3.1.0 added the reload-on-connect note; 3.0.0 was the side panel, U1–U10 in .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10).** Every message, field and
 default below was re-read from `daemon/`, `mcp/shim.mjs`, `extension/sw.js` and `extension/lib/transport.js`.
 Text marked ***(as built)*** records something the implementation has that this document did not say;
 the rest was already accurate or has been corrected in place. Text marked ***(v3)*** was added for the
-v3 side panel (U1–U10, AIGuide §6.10): the `projects` message and the richer `agents` rows (§5).
+v3 side panel (U1–U10, .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10): the `projects` message and the richer `agents` rows (§5).
 
 ## 1. Transport
 

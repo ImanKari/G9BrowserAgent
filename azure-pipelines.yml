@@ -218,7 +218,7 @@ stages:
         R="$(Pipeline.Workspace)/release"
         node desktop/scripts/verify-artifacts.mjs "$R" --version "$V" --expect win,mac,linux
         (cd "$R" && sha256sum G9BrowserAgent* > SHA256SUMS.txt && cat SHA256SUMS.txt)
-        # Release notes: this version's change-log entry from AIGuide.md, and how to install.
+        # Release notes: this version's change-log entry from CHANGELOG.md, and how to install.
         node setup/release-notes.mjs --version "$V" --dir "$R" --out "$(Pipeline.Workspace)/notes.md"
       displayName: 'Verify all packages as one release; SHA256SUMS; notes'
     - task: PublishPipelineArtifact@1

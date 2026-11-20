@@ -5,7 +5,7 @@
  * site below — a form held open while the page moves on underneath it collects
  * a screenshot of the aftermath.
  *
- * ## v3 (U7, AIGuide §6.10)
+ * ## v3 (U7, .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10)
  *
  * The index now carries site, severity, tags and what evidence each issue holds
  * (lib/store.js issueIndexEntry), so the list is grouped by site then status,

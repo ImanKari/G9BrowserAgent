@@ -1,6 +1,6 @@
 /**
  * The GitHub release notes for one version: what to download per platform, how updates arrive
- * there, this version's entry from the AIGuide change log, and the SHA-256 of every file.
+ * there, this version's entry from CHANGELOG.md, and the SHA-256 of every file.
  *
  *   node setup/release-notes.mjs --version <v> [--dir <release folder with SHA256SUMS.txt>] [--out <file>]
  *
@@ -21,10 +21,10 @@ const version = opt('--version') ?? JSON.parse(fs.readFileSync(path.join(ROOT, '
 const dir = opt('--dir');
 const out = opt('--out');
 
-/** This version's change-log entry: from its "### <date> — v<version>" heading to the next "### ". */
+/** This version's change-log entry: from its "## <date> — v<version>" heading to the next heading. */
 export function changeLogEntry(guide, v) {
   const lines = guide.split(/\r?\n/);
-  const start = lines.findIndex((l) => new RegExp(`^### .*\\bv${v.replace(/\./g, '\\.')}\\b`).test(l));
+  const start = lines.findIndex((l) => new RegExp(`^#{2,3} .*\\bv${v.replace(/\./g, '\\.')}\\b`).test(l));
   if (start < 0) return null;
   let end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l));
   if (end < 0) end = lines.length;
@@ -39,7 +39,7 @@ export function absoluteLinks(markdown, v, repoUrl = 'https://github.com/ImanKar
   return markdown.replace(/\]\((?!https?:|#|mailto:)([^)\s]+)\)/g, (_m, target) => `](${repoUrl}/blob/v${v}/${target.replace(/^\.\//, '')})`);
 }
 
-const guide = fs.readFileSync(path.join(ROOT, 'AIGuide.md'), 'utf8');
+const guide = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
 const raw = changeLogEntry(guide, version);
 const entry = raw ? absoluteLinks(raw, version) : null;
 const sums = dir && fs.existsSync(path.join(dir, 'SHA256SUMS.txt')) ? fs.readFileSync(path.join(dir, 'SHA256SUMS.txt'), 'utf8').trim() : null;
@@ -60,7 +60,7 @@ The installers are **not code-signed**: Windows SmartScreen and macOS Gatekeeper
 
 ## What changed in ${version}
 
-${entry ?? `See the change log in AIGuide.md (§9).`}
+${entry ?? `See CHANGELOG.md.`}
 ${sums ? `\n## SHA-256\n\n\`\`\`\n${sums}\n\`\`\`\n` : ''}`;
 
 if (out) {

@@ -4,14 +4,14 @@ This is the complete technical reference: every tool and its arguments, how shar
 recording, replay and evidence work, what was measured and on which machines, the known limits,
 and how the code is tested. **Start with the [README](../README.md)** (what G9BrowserAgent is, installing it on
 Windows, macOS or Linux, the first setup, a tour of the side panel and the desktop app, updating,
-troubleshooting). The design and its decisions are in [AIGuide.md](../AIGuide.md) §2, the history in
+troubleshooting). The design and its decisions are in the skill's [decisions.md](../.agents/skills/g9-browser-agent/references/decisions.md), the history in
 its change log (§9).
 
 Measurements below name the version and the machine they were taken on; most were taken on
 Windows 11 Pro 10.0.26200 with Edge 153, Chrome 153, Chrome for Testing 153.0.8010.52 and Node 22.
 What 3.1.0 added — packages for macOS and Linux, updates from the official releases, and the
 update end-to-end test — is in [Install](#install), [The desktop app](#the-desktop-app) and
-[AIGuide.md](../AIGuide.md) §9. 3.2.0 adds:
+[CHANGELOG.md](../CHANGELOG.md). 3.2.0 adds:
 - [the live view](#the-live-view) of any tab, headless ones included;
 - flows in the repository [with what people approved](#what-travels-with-a-flow), per project and
   per site, and a run-history report;
@@ -116,7 +116,7 @@ bridge port hunting and the runner's "port rule" are gone.
   copies cookies instead.
 
 The design, its twelve decisions (D1–D12) and the verified facts they rest on are in
-[AIGuide.md](../AIGuide.md) §2.
+the skill's [decisions.md](../.agents/skills/g9-browser-agent/references/decisions.md).
 The binding module contracts are in [docs/ARCHITECTURE_V2.md](ARCHITECTURE_V2.md), and the wire
 protocol in [docs/DAEMON_PROTOCOL.md](DAEMON_PROTOCOL.md).
 
@@ -129,7 +129,7 @@ protocol in [docs/DAEMON_PROTOCOL.md](DAEMON_PROTOCOL.md).
   runtime: no Node, git or npm. Windows is where G9BrowserAgent was built and measured most; the macOS and Linux
   packages are built and their update path tested on hosted macOS and Ubuntu machines by the release
   pipeline, and the Linux AppImage's daemon, MCP shim and update in a clean container (see
-  [AIGuide.md](../AIGuide.md) §7 and §9, 3.1.0).
+  the skill's [testing.md](../.agents/skills/g9-browser-agent/references/testing.md) and [CHANGELOG.md](../CHANGELOG.md), 3.1.0).
 - **Engine 1:** Edge or Chrome 125 or newer (the manifest's `minimum_chrome_version`).
 - **Engine 2:** an installed Edge or Chrome, or Chrome for Testing. The pinned version is
   153.0.8010.52; its size and sha256 for Windows, macOS (Intel and Apple silicon) and Linux are in
@@ -1074,7 +1074,7 @@ it exactly as to an agent; there is no back door.
   not exercised.
 - **Not measured in v2:** a scheduled or launched run while the Windows session is **locked**, or
   on **another virtual desktop**. Headless Engine 2 has no window, so by design neither state
-  applies to it (AIGuide §2.8.1, D3). A logged-off session runs nothing.
+  applies to it (.agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1, D3). A logged-off session runs nothing.
 
 `--platform <device>` drives an app on a phone or tablet over adb, through the app's QA bridge
 ([DEVICE_BRIDGE.md](DEVICE_BRIDGE.md)), instead of a browser — with the same flow format, verdicts and
@@ -1132,7 +1132,7 @@ appears in the window title, the tray tooltip and a badge.
 - **Tested end to end** with real packages on each system: an older build installed, updated through
   its own updater to the new one (including a corrupt download, an interrupted one, a skipped
   version, a busy daemon, install on quit and the extension refresh). See
-  [AIGuide.md](../AIGuide.md) §7.
+  the skill's [testing.md](../.agents/skills/g9-browser-agent/references/testing.md).
 
 **How it was checked.** The render check (`npm run test:render`) opened the real window off-screen
 and captured every view, empty and populated, in dark and light. The tray, notifications and the
@@ -1317,7 +1317,7 @@ The product always turns native occlusion off, and asking it to turn occlusion o
 | Headless, agent's tab behind a tab the **page** opened (`target=_blank`) | visible | delivered. Click 4.9 s, type 5.1 s, screenshot 100 ms. | `browser_status` warns `BEHIND`, and a headless engine brings the tab to the front before input. Before this fix: click 20.9 s, screenshots 24–46 s. |
 | Headed, off-screen | visible | delivered | |
 | Headed, **minimized** | "visible", but rendered at about 1 frame per 1.5 s | delivered but slow: click 28–29 s, screenshot 33–46 s | `browser_status` warns (3 of 3), and the capture note names "minimized". Do not minimize headed engines. |
-| Locked session, other virtual desktop | **not measured** | | Headless has no window, so by design these states do not apply (AIGuide §2.8.1). |
+| Locked session, other virtual desktop | **not measured** | | Headless has no window, so by design these states do not apply (.agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1). |
 
 ---
 
@@ -1602,7 +1602,7 @@ the version string and comments changed after them.
 - runs longer than 10 minutes.
 
 What is still open — the v1 backlog items EXT-01 … EXT-17 and the owner's open decisions — is in
-[AIGuide.md](../AIGuide.md) §8.5 and §8.6. The full architecture record is [AIGuide.md](../AIGuide.md).
+the skill's [backlog.md](../.agents/skills/g9-browser-agent/references/backlog.md) and [backlog.md](../.agents/skills/g9-browser-agent/references/backlog.md). The full architecture record is the [skills](../AGENTS.md).
 
 ---
 
@@ -1672,7 +1672,7 @@ Measured on 2026-09-25 (20 threads):
 
 Build the installer (`cd desktop; npm run build:win; npm run test:packaged`) only for a change in
 `desktop/` or a build someone will install. How the plan is made, and what it cannot know:
-[AIGuide §7.0](../AIGuide.md#70-choosing-what-to-run-since-301).
+[testing.md](../.agents/skills/g9-browser-agent/references/testing.md).
 
 ### Every suite
 
@@ -1777,7 +1777,8 @@ G9BrowserAgent/
 ├── g9.project.example.json   project adapter template — belongs in the repo under test, not this one
 ├── package.json              the one version for the whole product; npm scripts
 ├── azure-pipelines.yml       build, test, package, update-test and release (Azure DevOps → GitHub)
-├── AIGuide.md                design decisions, build log and architecture reference
+├── AGENTS.md                 the entry for agents; the knowledge is .agents/skills/ (g9-browser-agent, -host)
+├── CHANGELOG.md              every version: what changed, why, and the bugs found on the way
 ├── README.md, README.fa.md   the guide for users, in English and Persian
 └── LICENSE                   MIT
 ```
@@ -1789,15 +1790,15 @@ it is ASP.NET, React or PHP. Keep it as its own repository and use it across pro
 
 ## Changing this codebase
 
-> **Every change must also update [`AIGuide.md`](../AIGuide.md).** It is the durable record of what
+> **Every change must also update the knowledge: [CHANGELOG.md](../CHANGELOG.md) and the skill
+> [`g9-browser-agent`](../.agents/skills/g9-browser-agent/SKILL.md).** They are the durable record of what
 > exists, why it was built that way, and what is deliberately absent. An AI agent or a new teammate
-> reads it before touching this code. A change that is not recorded there did not happen.
+> reads them before touching this code. A change that is not recorded there did not happen.
 
 1. **Make the change.**
-2. **Log it.** Add an entry to the **Change log** in AIGuide.md
-   ([§9](../AIGuide.md#9-change-log)): the date, what changed, why, and the bugs found on the way.
+2. **Log it.** Add an entry at the top of [CHANGELOG.md](../CHANGELOG.md): the date, what changed, why, and the bugs found on the way.
 3. **Update the documents it touches, in the same change set:**
-   - the affected AIGuide sections;
+   - the skill references that own the topic (`node scripts/skills.mjs` checks the skill);
    - [docs/ARCHITECTURE_V2.md](ARCHITECTURE_V2.md) for module boundaries and signatures (it is
      binding);
    - [docs/DAEMON_PROTOCOL.md](DAEMON_PROTOCOL.md) for anything on the wire;
@@ -1816,7 +1817,7 @@ it is ASP.NET, React or PHP. Keep it as its own repository and use it across pro
    - its read-only classification (`isReadOnly`), which ownership and queues depend on;
    - its deadline in `timeoutFor` if it can run long. `desktop/lib/daemon-client.mjs` mirrors that
      table, and `daemon.test` checks the two agree.
-   - the tools table in this reference, and AIGuide's tool reference;
+   - the tools table in this reference, and the skill's component references;
    - the count in `setup/selftest.mjs` (`=== 15`). Update the assertion last, on purpose.
 6. **Rules to keep:**
    - Code in `extension/tools/`, `extension/humanize/` and the shared `extension/lib/` files uses
@@ -1846,7 +1847,7 @@ the hard way:
 - a fresh Edge profile signs itself in;
 - a page-opened popup wedges its opener unless targets are held.
 
-Each is written down in AIGuide.md, STEALTH.md or engine/README.md with its numbers.
+Each is written down in the skill, STEALTH.md or engine/README.md with its numbers.
 
 ## License
 

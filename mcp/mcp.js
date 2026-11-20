@@ -7,7 +7,7 @@
  *   initialize, notifications/initialized, ping,
  *   tools/list, tools/call, resources/list, resources/read
  *
- * Two rules to preserve (AIGuide §6):
+ * Two rules to preserve (.agents/skills/g9-browser-agent/references/components-extension.md §6):
  * - **stdout carries protocol frames ONLY.** Any stray console.log corrupts the
  *   stream and the client disconnects with a parse error. Diagnostics → `log()`
  *   → stderr.

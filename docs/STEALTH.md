@@ -1,6 +1,6 @@
 # Stealth — what G9BrowserAgent can hide, what it cannot, and how to check
 
-This is the owner-facing guide to the stealth levels (decision D10, AIGuide §2.0), and their
+This is the owner-facing guide to the stealth levels (decision D10, .agents/skills/g9-browser-agent/references/decisions.md §2.0), and their
 specification. The code is:
 - `engine/stealth.js` and `engine/launch.js`: the environment;
 - `extension/lib/humanize.js` and `extension/humanize/`: behaviour (see `docs/HUMANIZE.md`);
@@ -26,7 +26,7 @@ every site. An install upgraded from 2.x keeps its setting.
 | **live round 3** | The stealth suite again, extended: 54 local-page runs, 59 public-page evaluations, 20 sweeps of every read tool (520 calls), 18 popup tests, 5 sign-in-refusal checks. |
 | **final** | The fixes after round 3, re-measured on the local page: 3 passes over Edge headless/headed/`de-DE` stealth, the human control and CfT. The public pages were **not** re-run on this code. |
 | **this guide's run** | `node setup/stealthtest.mjs --local-only --browser edge`: 1 run of `edge-headless-stealth` on the final code, 14:51–14:53 UTC. |
-| **final pass (2.0.1)** | 2026-09-23, on the 2.0.1 code: `setup/stealthtest.mjs --matrix` over all 7 configurations, twice — once on the local page alone, once with the public pages — with the same verdicts both times (AIGuide §9, the 2.0.1 entry). |
+| **final pass (2.0.1)** | 2026-09-23, on the 2.0.1 code: `setup/stealthtest.mjs --matrix` over all 7 configurations, twice — once on the local page alone, once with the public pages — with the same verdicts both times (CHANGELOG.md, the 2.0.1 entry). |
 
 ## First, the five things to know
 
@@ -343,7 +343,7 @@ the browser with the G9BrowserAgent extension against the same browser without i
 
 This is the browser's doing, not a G9BrowserAgent command, and G9BrowserAgent cannot remove it. A person's browser does not
 run with the switch that hides the infobar (`--silent-debugger-extension-api`). A
-policy-installed (`ExtensionInstallForcelist`) extension should avoid the infobar (AIGuide §2.8.2); that was **not
+policy-installed (`ExtensionInstallForcelist`) extension should avoid the infobar (.agents/skills/g9-browser-agent/references/verified-facts.md §2.8.2); that was **not
 measured**.
 
 So **`stealth` on Engine 1 means stealth INPUT rules and not a clean environment**:

@@ -435,7 +435,7 @@ G9BrowserAgent does not set it: it would also change the person's own Edge, and 
 ## Upgrading from G9BrowserAgent 2.x to 3.0
 
 3.0 changed the side panel, the extension's auto-attach setting and issue index, and two messages
-from the daemon (decisions U1–U10, AIGuide §6.10). Nothing changed in the MCP entry, the policies, the profiles or the
+from the daemon (decisions U1–U10, .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10). Nothing changed in the MCP entry, the policies, the profiles or the
 engines.
 
 - **Installed app.** After the app updates itself it refreshes `G9_HOME\extension` and reloads the
@@ -561,7 +561,7 @@ unlocked, un-minimized desktop. In the P8 matrix, a minimized headed Engine 2 wi
    Autologon, which stores the password encrypted), turn off the screen lock and the screen saver
    for that account, and never use a person's own desktop. This follows Microsoft's guidance for UI
    test agents (learn.microsoft.com/azure/devops/pipelines/test/ui-testing-considerations), which
-   AIGuide §2.8.5 cites. **Not verified here.**
+   .agents/skills/g9-browser-agent/references/verified-facts.md §2.8.5 cites. **Not verified here.**
 2. **Leaving an RDP session without locking it.** Disconnecting RDP locks the session — the state
    that was never measured, for headless runs too (the design says a headless browser has no window
    and so cannot be affected; nobody proved it on this machine). For headed runs, move the session

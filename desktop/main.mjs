@@ -141,7 +141,7 @@ async function startApp() {
     // G9_CHECK_THEME=light|dark renders the check in that scheme regardless of the OS setting.
     if (['light', 'dark'].includes(process.env.G9_CHECK_THEME)) nativeTheme.themeSource = process.env.G9_CHECK_THEME;
     // The check window sits off-screen and transparent; keep Chromium painting it anyway
-    // (the same occlusion rules as AIGuide §2.8.1, applied to our own window).
+    // (the same occlusion rules as .agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1, applied to our own window).
     app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
     app.commandLine.appendSwitch('disable-renderer-backgrounding');
     app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

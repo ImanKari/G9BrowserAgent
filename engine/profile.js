@@ -2,7 +2,7 @@
 //
 // A profile is a browser user-data-dir that G9BrowserAgent owns. It is never a person's own browser profile:
 // Chrome 136+ refuses remote debugging on the default dir, and App-Bound Encryption (Chrome 127+)
-// makes a person's cookies undecryptable by any other process or copy (AIGuide §2.8.1). So a site login
+// makes a person's cookies undecryptable by any other process or copy (.agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1). So a site login
 // for Engine 2 is made ONCE, by a person, in a headed window on the G9BrowserAgent profile — warm() — and then
 // reused by every run on that profile. The same fact means a profile copied to another machine
 // loses its cookies; profiles are per machine.

@@ -1,10 +1,10 @@
 // engine/stealth.js — what each stealth level changes in Engine 2, and what it deliberately does not.
 //
-// Decision D10 (AIGuide §2.0): stealth is a per-profile level, not a global mode. `off` / `human` / `stealth`.
+// Decision D10 (.agents/skills/g9-browser-agent/references/decisions.md §2.0): stealth is a per-profile level, not a global mode. `off` / `human` / `stealth`.
 //   off      direct CDP input (v1 behaviour), every convenience domain enabled
 //   human    human-like input (extension/humanize/), same domains as off
 //   stealth  human input AND an environment a detector cannot tell from a person's browser:
-//            the Runtime domain is never enabled (rule R4, AIGuide §2.9), nothing lives in the main world
+//            the Runtime domain is never enabled (rule R4, .agents/skills/g9-browser-agent/references/decisions.md §2.9), nothing lives in the main world
 //
 // The one rule this file encodes above all: consistency beats spoofing (§6.4). A real Chrome/Edge
 // binary with a real profile is already a real browser. Every "stealth switch" people pass to

@@ -81,6 +81,14 @@ export const CHECKS = [
     reads: ['**/*.md'],
   },
   {
+    // The agent knowledge (.agents/skills): sizes, listings, named paths, the generated .claude/skills copies, retired
+    // files and the boundary (no consumer's names, private networks or secrets in any tracked file).
+    id: 'skills', label: 'agent skills and the boundary', tier: 'offline', est: 2,
+    cmd: ['scripts/skills.mjs', '--check', '--quiet'],
+    entry: ['scripts/skills.mjs'],
+    reads: ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md'],
+  },
+  {
     id: 'engine2-livetest', label: 'Engine 2 live suite (headless Edge)', tier: 'live', est: 330, browser: true,
     cmd: ['setup/engine2-livetest.mjs'],
     entry: ['setup/engine2-livetest.mjs', 'daemon/g9d.mjs', 'mcp/shim.mjs'],
@@ -120,7 +128,7 @@ function unit(name, est, reads) {
 }
 
 /**
- * The live suites cost minutes, so they are not run for every change they could reach. AIGuide §7:
+ * The live suites cost minutes, so they are not run for every change they could reach. .agents/skills/g9-browser-agent/references/testing.md §7:
  * run them before shipping anything that touches perception, input, launching or the seam — these
  * paths. For them the plan names the live suites to run (check.mjs runs them with --live).
  */
@@ -317,7 +325,7 @@ export function planFor(files, { all = false, live = false, checks = CHECKS, clo
     const reachedOffline = reachedBy.filter((c) => c.tier === 'offline');
     const reachedLive = reachedBy.filter((c) => c.tier === 'live');
     for (const c of reachedOffline) add(why, c.id, f);
-    // A live suite is called for by the paths AIGuide §7 names, and by a file only it reaches (its
+    // A live suite is called for by the paths .agents/skills/g9-browser-agent/references/testing.md §7 names, and by a file only it reaches (its
     // own script, a test page): nothing offline would notice that change at all.
     if (matches(f, LIVE_TRIGGERS) || !reachedOffline.length) for (const c of reachedLive) add(liveWhy, c.id, f);
     if (reachedBy.length) continue;

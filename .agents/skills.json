@@ -1,0 +1,41 @@
+{
+  "skills": [
+    "g9-browser-agent",
+    "g9-browser-agent-host"
+  ],
+  "bases": [
+    "extension/",
+    "extension/lib/",
+    "extension/tools/",
+    "extension/panel/",
+    "engine/",
+    "daemon/",
+    "mcp/",
+    "lib/",
+    "bridge/",
+    "runner/",
+    "runner/drivers/",
+    "desktop/",
+    "desktop/lib/",
+    "desktop/scripts/",
+    "setup/",
+    "setup/unit/",
+    "docs/",
+    "scripts/"
+  ],
+  "outside": "^(QA/|flows/|suites/|g9-artifacts/|node_modules/|G9_HOME/|engines/|resources/)",
+  "mdNames": [
+    "README.md",
+    "latest.md"
+  ],
+  "retired": [
+    "AIGuide.md"
+  ],
+  "oldPointers": "AIGuide",
+  "oldPointersAllowed": [
+    "CHANGELOG.md"
+  ],
+  "boundaryExempt": [
+    "**/package-lock.json"
+  ]
+}

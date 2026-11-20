@@ -1,17 +1,17 @@
 # G9BrowserAgent v2 — Architecture and internal contracts
 
 This file is the **binding contract** between the modules of G9BrowserAgent v2. It refines
-the design recorded in [AIGuide.md](../AIGuide.md) §2 (decisions D1–D12, rules R1–R9): where the two disagree, this file wins for
+the design recorded in the skill's [decisions.md](../.agents/skills/g9-browser-agent/references/decisions.md) (decisions D1–D12, rules R1–R9): where the two disagree, this file wins for
 module boundaries, function signatures, message formats and file locations. Every implementer codes
 against the signatures below; if a signature has to change, change it here in the same change set.
 
 Version for everything in this release: **3.2.0**, read from the root `package.json`. (2.0.0 was the first complete build, 2.0.1 added the
 adversarial review's 40 fixes, 2.0.2 fixed three defects that flaky tests uncovered and sized the browser close budget from a
-measurement, 2.0.3 fixed the side panel's popout, 3.0.0 is the side-panel redesign (U1–U10, AIGuide §6.10),
+measurement, 2.0.3 fixed the side panel's popout, 3.0.0 is the side-panel redesign (U1–U10, .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10),
 marked ***(v3)*** below, and 3.2.0 adds the live view, repositories per project, MCP over HTTP and the
 browser node image (`docker/`), marked ***(3.2)***.)
 
-**Synced with the code on 2026-09-26 (v3.2.0: the live view, repositories per project and site, approvals beside flows, MCP over HTTP, `G9_LAUNCH_ARGS`, the browser node image; 3.1.x changed no contract here; 3.0.0 was the side panel, U1–U10 in AIGuide §6.10).** Signatures, messages, fields
+**Synced with the code on 2026-09-26 (v3.2.0: the live view, repositories per project and site, approvals beside flows, MCP over HTTP, `G9_LAUNCH_ARGS`, the browser node image; 3.1.x changed no contract here; 3.0.0 was the side panel, U1–U10 in .agents/skills/g9-browser-agent/references/components-desktop-panel.md §6.10).** Signatures, messages, fields
 and defaults below were re-read from the implementation. Text marked ***(as built)*** records something
 the code has that the original contract did not (an addition, or a behaviour that changed after the
 contract was written); everything else was already accurate or has been corrected in place. The wire

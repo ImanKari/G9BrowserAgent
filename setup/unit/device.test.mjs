@@ -62,7 +62,7 @@ async function fakeBridge({ hello = { ok: true, service: 'fake', environment: 'D
       res.end(JSON.stringify(result ?? { ok: true, result: msg.command === 'ui.waitIdle' ? { idle: true } : {} }));
     });
   });
-  // A random port in 18000-18999 (AIGuide rule 7: tests never use 8765 or an OS-chosen port), retried when taken.
+  // A random port in 18000-18999 (.agents/skills/g9-browser-agent/references/working.md rule 7: tests never use 8765 or an OS-chosen port), retried when taken.
   for (let attempt = 0; ; attempt++) {
     const candidate = 18000 + Math.floor(Math.random() * 1000);
     const bound = await new Promise((resolve) => {

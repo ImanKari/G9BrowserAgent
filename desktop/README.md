@@ -1,7 +1,7 @@
 # G9BrowserAgent desktop
 
 The G9BrowserAgent v2 desktop app: a tray icon, a window to watch and steer what the agents do, the first-run
-setup, the installer and the updater. It is **the shell, never an engine** (D4 and R5, AIGuide §2): Electron's
+setup, the installer and the updater. It is **the shell, never an engine** (D4 and R5, .agents/skills/g9-browser-agent/references/decisions.md §2): Electron's
 Chromium only ever shows this app's own screens. Pages under test run in real Edge, Chrome or Chrome
 for Testing that the daemon (`g9d`) launches; the Watch view shows their screencast frames on a
 `<canvas>` and draws the cursor from the pointer track. Nothing you click there reaches the page.

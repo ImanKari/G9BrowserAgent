@@ -4,7 +4,7 @@
  * Design note, unchanged from v1: fifteen grouped tools rather than fifty, each
  * with an `action` or `what` discriminator. Tool definitions are re-sent on
  * every request, so a wide flat surface costs thousands of tokens of context
- * before the agent has done anything (AIGuide §4.4).
+ * before the agent has done anything (.agents/skills/g9-browser-agent/references/constraints-input.md §4.4).
  *
  * Descriptions are written for the agent, not for a human reading docs: when to
  * reach for a tool and what the common mistake is. (3.8) They are the FIRST layer only — what the tool is for,

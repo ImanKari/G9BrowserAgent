@@ -421,7 +421,7 @@ export async function startRecording(tabId, { name, includeConsole = true } = {}
   const { identifier } = await send(tabId, 'Page.addScriptToEvaluateOnNewDocument', { source, worldName: WORLD });
 
   // Cross-origin frames already attached get the same, on their own sessions.
-  // Best effort: a frame that attaches later is not recorded (AIGuide §8).
+  // Best effort: a frame that attaches later is not recorded (.agents/skills/g9-browser-agent/references/gaps.md §8).
   const childScripts = [];
   for (const frame of await frameSessions.list(tabId).catch(() => [])) {
     try {

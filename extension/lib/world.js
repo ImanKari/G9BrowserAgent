@@ -9,7 +9,7 @@
  * `getEventListeners`-style probes in the page, and the page cannot tamper
  * with G9BrowserAgent's helpers. v1 evaluated in the main world and left `__g9loc`,
  * `__g9target`, `__g9rec` and the recorder binding on the page's `window`,
- * where any MutationObserver or bot detector could find them (rule R4, AIGuide §2.9).
+ * where any MutationObserver or bot detector could find them (rule R4, .agents/skills/g9-browser-agent/references/decisions.md §2.9).
  *
  * `browser_console action:"evaluate"` is the one deliberate exception: there
  * the agent asks about the PAGE's JavaScript, so that stays in the main world
@@ -57,7 +57,7 @@
  * optimisation, not the correctness mechanism: the guard and one transparent
  * retry on "Cannot find context" / "Execution context was destroyed" are what
  * make a missed event harmless. The cache is module memory, rebuilt on demand
- * after a service-worker restart (AIGuide §4.1): nothing here is a source of
+ * after a service-worker restart (.agents/skills/g9-browser-agent/references/constraints-input.md §4.1): nothing here is a source of
  * truth, only a saved round trip.
  */
 

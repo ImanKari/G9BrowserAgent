@@ -7,7 +7,7 @@ signature. This library plans the same actions the way a hand does them, and pla
 **reproducibly**: the same seed, profile and intent always give the same plan, to the millisecond and
 the pixel, so a failing run can be replayed with identical motion.
 
-It implements ARCHITECTURE_V2 §6 and decision D8 (AIGuide §2.0); the defaults below and the calibration are its
+It implements ARCHITECTURE_V2 §6 and decision D8 (.agents/skills/g9-browser-agent/references/decisions.md §2.0); the defaults below and the calibration are its
 specification. Environment (fingerprint, `Runtime`, headless tells) is a different problem and is
 covered in `docs/STEALTH.md`; this file is only about behaviour.
 

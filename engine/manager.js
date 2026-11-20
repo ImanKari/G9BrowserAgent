@@ -1098,7 +1098,7 @@ export class EngineManager {
   }
 
   /**
-   * Per-target defaults (as Playwright does, AIGuide §2.8.1): focus emulation always — a headless page
+   * Per-target defaults (as Playwright does, .agents/skills/g9-browser-agent/references/verified-facts.md §2.8.1): focus emulation always — a headless page
    * otherwise reports no focus, and focus-dependent UI behaves unlike a
    * person's browser; locale/timezone only when the context asked for them
    * (setting them "to the default" is itself a fingerprint).
