@@ -12,7 +12,7 @@ nothing listens, IPC allowlist, updater, wizard side effects; flags `--smoke [--
 `preload.cjs`, `renderer/` (views: agents, engines, watch, runs, approvals, schedule, settings, setup;
 Watch draws frames on a canvas with the cursor from the pointer track, says "not live" for a hidden
 tab, and shows the daemon's `problem` when a watch did not start), `lib/` (daemon-client with per-call
-timeouts mirroring DAEMON_PROTOCOL `overview.md` §3 — a copy, checked by
+timeouts mirroring DAEMON_PROTOCOL §3 — a copy, checked by
 `daemon.test.mjs`; daemon-launch; extension-install; mcp-register for Claude Code, Cursor, VS Code and
 Claude Desktop, backing up first and never overwriting a `g9browseragent` entry silently; policies — HKCU
 `WindowOcclusionEnabled=0`, `HighEfficiencyModeEnabled=0`, `IntensiveWakeUpThrottlingEnabled=0`,
@@ -101,7 +101,7 @@ background; PNG at 16, 48 and 128 px plus a 512 px master, correct on light and 
 - **The live view** (`panel/watch.html` + `watch.js`). A window of tiles, one per watched tab, each
   drawing the daemon's screencast frames with the cursor interpolated from pointer samples (the same
   code as the desktop's Watch: `panel/track.js` is `desktop/renderer/lib/track.js`, kept identical by
-  `panel.test.mjs`). It connects to the daemon ITSELF as a `viewer` (DAEMON_PROTOCOL `overview.md` §1, §10) with the
+  `panel.test.mjs`). It connects to the daemon ITSELF as a `viewer` (DAEMON_PROTOCOL §1, §10) with the
   address from `watchAddress`, because a service worker that sleeps cannot carry a frame stream; a
   viewer may list and watch tabs and nothing else. Opened by the panel's **◉ Live view** / **◉ Watch**
   (focused: the person's press) or by an agent's `browser_tabs action:"watch"` (unfocused, flashing,

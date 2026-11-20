@@ -138,7 +138,7 @@ The delivery states, and how each reaches the agent:
 `runTool` puts the state at the start of the error text — `[delivery: missed; hit <div#x>] …`,
 `[delivery: not-delivered; tab hidden] …`, `[delivery: partial; 3 of 12 input events sent; tab hidden] …`
 — because every relay keeps only the text; the daemon protocol also carries `delivery`, `hit`,
-`hidden` as fields (DAEMON_PROTOCOL `overview.md` §3/§4), and the shim's MCP error shows the tagged text.
+`hidden` as fields (DAEMON_PROTOCOL §3/§4), and the shim's MCP error shows the tagged text.
 
 **Hidden pages.** Every input action first asks the page's `visibilityState` (one round trip, in G9BrowserAgent's
 world). A hidden page gets nothing: pointer and wheel input measurably does not arrive; key events

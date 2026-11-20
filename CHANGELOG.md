@@ -2,7 +2,8 @@
 
 Every version of G9BrowserAgent, newest first: what changed, why, and the bugs found on the way. Entries dated before
 2026-09-21 describe v1 (a bridge, four control modes, a workspace allowlist) and are superseded by the skills. Current
-capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here.
+capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
+named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
 ## 2026-11-17 — v3.10.0: every report in the suggestions box, answered
 
@@ -517,7 +518,7 @@ reference; the MCP server serving resources and `browser_status guide` with no d
 **Why.** The runner's device support had grown around one consuming project: its app's name was the
 platform name, its package id and flow folders were constants, its error screen's automation id and crash-log
 path were in the driver, and its own messages ("switch it on under …") were the hints. That broke this
-repository's first rule — product knowledge lives as data in the project under test (the skill (overview.md), `daemon/project.js`)
+repository's first rule — product knowledge lives as data in the project under test (§1 (overview.md), `daemon/project.js`)
 — and it meant a second app needed a code change here. Nothing about the mechanism was app-specific; only the
 data was.
 
@@ -925,7 +926,7 @@ whole page. One release fixes all three, in seven parts.
 - **CSS left the attach set.** No capture needs it, and it is the enable most likely to block on a
   background page; `inspect styles` enables it when used. Engine 2's list (`engine/stealth.js`) lost it
   too.
-- **The watchdog** (the skill (constraints-control.md), DAEMON_PROTOCOL the skill (overview.md)). A cancelled call still running 1.5 s later has its tab
+- **The watchdog** (§4.10 (constraints-control.md), DAEMON_PROTOCOL §3). A cancelled call still running 1.5 s later has its tab
   recovered (`recoverTab`): every CDP command waiting there is abandoned, so the call ends at once with
   `[recovered] …`. In the extension the debugger is then detached and attached again; a launched
   engine re-enables its domains. The extension answers a cancelled call within 5 s whatever happens,
@@ -962,7 +963,7 @@ whole page. One release fixes all three, in seven parts.
   (regex) filters, `interactiveOnly` and `includeText:false`, with `maxNodes` as before.
 - **Diff.** `diff:true` returns only `+` added, `~` changed (with what it was) and `-` removed nodes,
   against the caller's previous diff:true snapshot of the page with the same options.
-- **Stable refs** (the skill (constraints-input.md)). An element keeps its ref across snapshots of a page.
+- **Stable refs** (§4.2 (constraints-input.md)). An element keeps its ref across snapshots of a page.
 - **find.** `browser_inspect what:"find"` (a role and/or a name regex) returns just the matching lines
   with refs.
 - **Compact results** (`mcp/mcp.js`, default on, `G9_MCP_COMPACT=0` restores the old shape). JSON
@@ -1002,7 +1003,7 @@ whole page. One release fixes all three, in seven parts.
   export; runner/README.md). A FlowSpec `evaluate` runs through `cdp.evaluateUserExpression`, the one
   named main-world helper the interaction suite's scan allows.
 
-**7. EXT-04 is done** (the skill (backlog.md)). The call's deadline travels with it (`caller.deadlineAt`), so the
+**7. EXT-04 is done** (§8.5 (backlog.md)). The call's deadline travels with it (`caller.deadlineAt`), so the
 screenshot's two attempts are budgeted from the time left. When both stall, the call ends with the
 cause before its deadline. The relay-timeout text no longer guesses a dialog, and both the late-reply
 and both-attempts-stall cases are tested. **EXT-13 stays open**: its probed capability model and a
@@ -1340,7 +1341,7 @@ documents)"). The full suite passed 372/0.
 - Daemon: libraries per project (a stranger path refused, `writeApproved` finds the right library).
   The viewer can do nothing but watch; an agent's `watch` reaches the extension; nobody to show it
   to is an answer, not an error.
-- Panel: the the skill (SKILL.md) rows; `watch.js` looks up only `watch.html`'s ids; the page is CSP-clean;
+- Panel: the §13 rows; `watch.js` looks up only `watch.html`'s ids; the page is CSP-clean;
   `track.js` equals the desktop's; the pure repository and report helpers.
 - Interaction: the screencast retry.
 - Render harness: the Repository card with two projects; a history report parsed back (a hostile
@@ -1377,7 +1378,7 @@ deployed on their server through the panel's AI gate.
   does, and can take over for a sign-in or a two-step code. `google-chrome-stable` sits beside it for
   Engine 2 (headless work, watched through the live view).
 - **The daemon keeps its local trust.** It stays on loopback inside the container. What is new is
-  one front end that may leave loopback, MCP over HTTP (the skill (security.md), the skill (components-engine-daemon.md)), and it will not do so without a
+  one front end that may leave loopback, MCP over HTTP (§5 (security.md), §6.7 (components-engine-daemon.md)), and it will not do so without a
   token.
 - **A site's terms still apply.** Many social sites forbid automated access in their terms and offer an
   API for business accounts instead. G9 stays human-paced, with a person able to watch and step in,
@@ -1386,7 +1387,7 @@ deployed on their server through the panel's AI gate.
 **Built.**
 - `mcp/link.mjs` and `mcp/server.mjs` were moved out of the shim unchanged in behaviour (self-test
   136/136 after the move). `mcp/mcp.js` gained `handle(msg)`, and `mcp/http.mjs` is the new transport.
-- `engine/manager.js`: `G9_LAUNCH_ARGS` (the skill (components-engine-daemon.md)).
+- `engine/manager.js`: `G9_LAUNCH_ARGS` (§6.5 (components-engine-daemon.md)).
 - `docker/`: Dockerfile, `compose.yaml` (browser1, browser2), the s6 services, the autostart, the
   health check, README. `.gitattributes` pins LF under `docker/root/`, and the build strips CR anyway.
 - Two new unit suites (`mcp-http`, `docker`); `check-plan.mjs` knows them.
@@ -1479,7 +1480,7 @@ after the fix.
     storage survives.
   - On the node, the image's `deployment.json` (`welcome:false`) stops the tab.
   - Measured: only the New Tab after a start.
-  - The storage wipe itself is a gap (the skill (gaps.md)).
+  - The storage wipe itself is a gap (§8.4 (gaps-platform.md)).
 
 **On the side.** Docker Hub answered 403 to a metadata lookup for `node:22-bookworm-slim` during a
 rebuild. Node was then taken from the previous local image (`--build-arg NODE_IMAGE=`); the
@@ -1607,7 +1608,7 @@ packed app (`fs-extra`; the older build could not update at all) — now copied,
 `verify-artifacts.mjs` checks every production dependency is inside each `app.asar`; and `main.mjs`
 loaded Electron when run by plain Node (the smoke test printed two lines).
 
-**CI/CD.** `azure-pipelines.yml` (the skill (testing.md)): Validate on Windows, Linux and macOS; Package and the real update
+**CI/CD.** `azure-pipelines.yml` (§7 (testing.md)): Validate on Windows, Linux and macOS; Package and the real update
 test on each; Release (checks, SHA-256 sums, notes from this entry); on `main` only, Publish: tag in
 Azure, mirror to GitHub, and a GitHub Release whose assets are verified before and after it is made
 public (`setup/github-release.mjs`). The first run on `main` (488) stopped at its first Publish step,
@@ -1642,12 +1643,12 @@ private and nothing that only made sense while v2 and v3 were being planned.
 **The planning documents are gone.** The v2 implementation plan, the v3 UX plan and the v1 extension
 backlog were removed, from this tree and from the history. What they held that still matters moved
 into the guides before they went:
-- the twelve decisions D1–D12 → the skill (decisions.md); the verified Chromium facts and their sources → the skill (verified-facts.md); the
-  standing rules R1–R9 → the skill (decisions.md);
+- the twelve decisions D1–D12 → §2.0 (decisions.md); the verified Chromium facts and their sources → §2.8 (verified-facts.md); the
+  standing rules R1–R9 → §2.9 (decisions.md);
 - the phases P0–P8 and what each shipped → the v2.0.0 entry below;
-- the v3 decisions U1–U10 with their evidence and the as-built differences, and the icon prompt → the skill (components-desktop-panel.md);
-- the backlog items EXT-01 … EXT-17 and what each still lacks → the skill (backlog.md); the owner decisions still open → the skill (backlog.md);
-  the spikes that were described but never run (showroom driver, `tabCapture`, virtual desktop, the fork) → the skill (gaps.md);
+- the v3 decisions U1–U10 with their evidence and the as-built differences, and the icon prompt → §6.10 (components-desktop-panel.md);
+- the backlog items EXT-01 … EXT-17 and what each still lacks → §8.5 (backlog.md); the owner decisions still open → §8.6 (backlog.md);
+  the spikes that were described but never run (showroom driver, `tabCapture`, virtual desktop, the fork) → §8.4 (gaps-platform.md);
 - the humanize and stealth specification was already in [docs/HUMANIZE.md](docs/HUMANIZE.md) and
   [docs/STEALTH.md](docs/STEALTH.md); HUMANIZE gained the one rule it lacked (where the pointer starts);
   the update and install design was already in [docs/INSTALL.md](docs/INSTALL.md), which gained the store option.
@@ -1666,7 +1667,7 @@ No runtime behaviour changed. Version 3.0.2 in `package.json`, `extension/manife
 
 ## 2026-09-25 — v3.0.1: the owner's icon, and checks that fit the change
 
-**The icon (U9, the skill (components-desktop-panel.md)).** The owner generated the artwork (1254×1254, transparent: a browser
+**The icon (U9, §6.10 (components-desktop-panel.md)).** The owner generated the artwork (1254×1254, transparent: a browser
 window with "G9", a robot, a cursor, an orbit). The new `setup/make-icons.ps1 -Source <png>` writes
 `extension/panel/icon16/32/48/128.png`. It crops to the drawing, halves the image step by step, and
 finishes with one bicubic resize in premultiplied alpha, so transparent edges stay clean. Looked at
@@ -1687,7 +1688,7 @@ build. Nothing said what was running: the unit runner printed nothing during a s
 redirected to a file looked the same as a hang.
 
 **What changed.**
-- `setup/check.mjs` and `setup/check-plan.mjs` (the skill (testing.md)): only the checks the changed files reach, 4
+- `setup/check.mjs` and `setup/check-plan.mjs` (§7.0 (testing.md)): only the checks the changed files reach, 4
   at a time, longest first, with a progress line every 15 s and a warning after 90 s of silence. Live
   suites are only named unless asked for. `--plan` shows the plan and an estimate. npm scripts `check`,
   `check:all`, `check:release`.
@@ -1695,7 +1696,7 @@ redirected to a file looked the same as a hang.
 - `setup/unittest.mjs` prints a progress line every 15 s while a suite runs.
 - New unit suite `setup/unit/check.test.mjs` (13): the plan never skips what a change reaches, and a
   new module no check reaches fails the suite instead of silently running everything each time.
-- AIGuide rule 6 and the skill (testing.md) say what to run when; the README's Tests section says the same.
+- AIGuide rule 6 and §7.0 (testing.md) say what to run when; the README's Tests section says the same.
 - Not changed, on purpose: the interaction suite's real timers (faking the clock would test less) and
   `npm test` (install.ps1 and the docs name it; it keeps running everything, one suite after another).
 
@@ -1721,11 +1722,11 @@ and whether the panel could be better. Reading the code answered most of it: the
 agent's tab at its first call, so **Attach** had no job left but early capture; three agents showed as
 three identical rows; Pop out and Send to background prevent one failure, a hidden tab, but asked the
 person to foresee it; Automation and Issues were flat lists that used none of the index fields already
-stored. A UX plan set ten decisions (U1–U10, now in the skill (components-desktop-panel.md)); the owner approved all of them. No
+stored. A UX plan set ten decisions (U1–U10, now in §6.10 (components-desktop-panel.md)); the owner approved all of them. No
 engine capability, tool semantics, ownership or halt rule changed.
 
 **Daemon and protocol.** `daemon/daemon.js` pushes `{type:'projects', domains, projects}` to extension
-engines (DAEMON_PROTOCOL the skill (security.md)): the hosts of the `environments` URLs in each CONNECTED agent's
+engines (DAEMON_PROTOCOL §5): the hosts of the `environments` URLs in each CONNECTED agent's
 `g9.project.json`, one row per project file naming its agents, sent after each engine's welcome and
 coalesced (≤ 100 ms) on agent connect and disconnect. `#agentsFor` rows now carry `project`, `cwd`,
 `current` (this browser's Chrome tab id) and `currentEngine` (`'extension'`, `'launched'`, or
@@ -1748,7 +1749,7 @@ written before v3 is completed once, serialized, the first time it is read, and 
 entry. `browser_status.autoAttach` stays a boolean (true only when auto-attach captures something), and
 the mode is the new `autoAttachMode`, so `if (status.autoAttach)` in an agent keeps meaning what it did.
 
-**Panel** (`extension/panel/`, rewritten; the skill (components-desktop-panel.md)). Session: no Attach button, **Record from now** with
+**Panel** (`extension/panel/`, rewritten; §6.10 (components-desktop-panel.md)). Session: no Attach button, **Record from now** with
 *reload to capture page load*; Auto-attach as three radios; agents per project with a clickable tab
 chip; the current tab as origin plus a middle-truncated path; Pop out and Send to background folded
 into one **Keep working elsewhere** row and offered in a toast above the tab bar when an agent is
@@ -1788,7 +1789,7 @@ launched engine is shown as "working in a launched browser", with no title or UR
 choice (off → Off) instead of moving everyone to Project sites; only an install that never saved its
 settings gets the new default. Verdict labels are short ("Product fail", "Test fail"). The dark
 theme's accent is `#9d97f5` for contrast. **U9 (the icon) is not done:** it waits for the owner's
-artwork (the prompt is in the skill (components-desktop-panel.md)); the v2 icons are unchanged.
+artwork (the prompt is in §6.10 (components-desktop-panel.md)); the v2 icons are unchanged.
 
 **Tests.** New suite `setup/unit/sites.test.mjs` (7). Daemon 97 → 100 (projects push, agent rows,
 environment hosts), panel 75 → 82 (v3 structure, the no-HTML scan, pure helpers, the transport
@@ -1820,7 +1821,7 @@ from its window and no new window appeared.
 window (usually maximised) and 40 px lower, and then the person's window was raised again. The new
 window therefore landed entirely behind the person's window. That is worse than confusing: on Windows a
 window that another window covers completely is occluded, and Chromium stops rendering it unless the
-`WindowOcclusionEnabled` policy is off (the skill (verified-facts.md)) — the opposite of what popping out is for. The
+`WindowOcclusionEnabled` policy is off (§2.8.1 (verified-facts.md)) — the opposite of what popping out is for. The
 Engine 1 live test pops out through an agent's call, with an explicit size, in a headless browser
 where no window can cover another, so it could not see this.
 
@@ -1923,7 +1924,7 @@ per-(tab, consumer) chain, so the last request wins for the whole of a watch —
 subscription, the watchdog and the screencast — not just the CDP calls. The opposite state needed no race
 at all: when the start rejected, the daemon logged it and still answered `{watching:true}`. It now undoes
 the watcher and answers `{watching:false, problem}`; `desktop/renderer/views/watch.js` shows that reason
-instead of waiting forever for a first frame, and DAEMON_PROTOCOL the skill (components-extension.md) documents the field.
+instead of waiting forever for a first frame, and DAEMON_PROTOCOL §6 documents the field.
 
 **Also in 2.0.2 — the browser close budget, sized from a measurement (`engine/launch.js`).** `close()`
 sends `Browser.close` and waits for a clean exit before it kills the process tree, because a clean exit
@@ -1957,7 +1958,7 @@ interaction assertions catches an accumulating-delay regression that no previous
 **Runs.** `daemon.test.mjs` 32/32 including 11 under load it generated itself, then 96/96 with the new
 launched-watch test. `interaction.test.mjs` 11/11 (6 idle, 5 under 32 CPU hogs on 20 cores) against 0/3
 before. `unittest.mjs`, `selftest.mjs`, `extensiontest.mjs`, the desktop suites and the live suites were
-re-run for this release; the counts are in the skill (testing.md).
+re-run for this release; the counts are in §7 (testing.md).
 
 Version 2.0.2 in `package.json`, `extension/manifest.json`, `desktop/package.json` and
 `desktop/package-lock.json`; the docs that name the release or the installer moved with it.
@@ -2076,10 +2077,10 @@ connected to or probed**: it is still held by the owner's v1 bridge (pid 71076, 
 
 ## 2026-09-22 — v2.0.0: two engines, one daemon, human input — and what three live rounds found
 
-**The release.** The whole v2 design (the skill (decisions.md); phases P0–P8, below) was built as
+**The release.** The whole v2 design (§2 (decisions.md); phases P0–P8, below) was built as
 one release, 2.0.0, by parallel work packages against the contracts in
-[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) (the skill (SKILL.md) lists who owned which files), then integrated
-and driven through three rounds of live suites and fixes on the owner's workstation. §the skill (overview.md)–8 above
+[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md) (§12 lists who owned which files), then integrated
+and driven through three rounds of live suites and fixes on the owner's workstation. §§1 (overview.md)–8 above
 describe the result; this entry records how it got there. The two 2026-09-22 entries below are earlier
 steps of the same release (the round-2 fixes, and the extension suite's migration). Round numbers here
 are the live suites' rounds; some code comments call the final fix round's own measurements "round 4".
@@ -2092,18 +2093,18 @@ working product; the owner asked for all of them in one release instead of 1.8.0
 | P0 | Relief now: the EXT-01 witness fix, EXT-16 portable tests, fleet policies documented, `minimum_chrome_version` 125 | The witness in G9's isolated world, timed from the end of dispatch; the fixture in `setup/fixtures/`; the browser version in `browser_status`; `docs/INSTALL.md`. The policies are written per user by the desktop wizard (HKCU only, never HKLM, with an undo); `ExtensionInstallForcelist` is described, not set up (no CRX is shipped); `BackgroundTabFreezingEnabled` is read by Chrome only from 155 |
 | P1 | The platform seam (R2/R3), no behaviour change | `platform.js`, `platform-extension.js`, `platform-cdp.js`; the flat TOOLS table and pipeline in `extension/tools/index.js`; the CDP event fan-out in `tools/events.js`. Images decode through `platform.image` inside the launched browser (Node has no decoder and D11 forbids one); the R2 check is in `setup/unit/seam.test.mjs` |
 | P2 | Engine 2: launcher, pipe CDP, the CfT fetcher, in-process tools, a first headless live test | `engine/cft.js` (pinned, hash-verified, `tar` with a JS zip fallback, IPv6 retry, ranged resume), `find.js`, `launch.js`, `pipe-cdp.js`, `profile.js`, `stealth.js`; `setup/engine2-livetest.mjs`. Contexts live in `engine/manager.js`. The switch list differs from the design, each change measured ([engine/README.md](engine/README.md), D-a above). The locked-session run was not done: locking the owner's workstation is not allowed |
-| P3 | Daemon and shim: many agents, ownership, tab registry, handoff, popout; the runner through the daemon; the bridge deleted | `daemon/` (registry, ownership, per-tab queues, global and per-agent halt, handoff, popout, scheduler, evidence, extension update), `mcp/shim.mjs`. `bridge/src/server.js` stays as a forwarder so v1 MCP configs keep working; the shim retries 8 s, not 5; web origins are refused (403); D-c. Schedules run inside the daemon, so they fire without the desktop app. The popout was fixed in 2.0.3 (the skill (gaps.md)) |
+| P3 | Daemon and shim: many agents, ownership, tab registry, handoff, popout; the runner through the daemon; the bridge deleted | `daemon/` (registry, ownership, per-tab queues, global and per-agent halt, handoff, popout, scheduler, evidence, extension update), `mcp/shim.mjs`. `bridge/src/server.js` stays as a forwarder so v1 MCP configs keep working; the shim retries 8 s, not 5; web origins are refused (403); D-c. Schedules run inside the daemon, so they fire without the desktop app. The popout was fixed in 2.0.3 (§8.2 (gaps.md)) |
 | P4 | Extension v2: modes removed, attach = full access, `chrome.downloads`, isolated-world witness and recorder, popout button | As planned, plus D-b (the stricter level wins; in the extension only the panel's Stealth is a floor) |
 | P5 | Humanize engine, stealth levels, stealth self-test, calibration | `extension/humanize/` (an unpacked extension cannot import outside its folder), the dispatcher `extension/lib/humanize.js`, `engine/stealth.js`, `setup/stealthtest.mjs`, `calibrate_humanize`, [docs/HUMANIZE.md](docs/HUMANIZE.md), [docs/STEALTH.md](docs/STEALTH.md). On Engine 1 stealth applies the input rules only (the debugger infobar changes the viewport on every load) |
 | P6 | Evidence v2: screencast spool with the pointer track, watch stream, WebM export, download verification, bounded evidence | All but the `report.html` frame player and bounded/pageable console and network evidence (EXT-10) |
-| P7 | Desktop shell, installer, updater, MCP registration, extension updater | Electron 44.4.3, electron-builder 26.15.3, electron-updater 6.8.9; the per-user NSIS installer. Unsigned (the skill (backlog.md)); no update feed exists, so the updater is tested with a fake; a real install, UAC prompt, update and MCP registration against real client configs were not exercised |
+| P7 | Desktop shell, installer, updater, MCP registration, extension updater | Electron 44.4.3, electron-builder 26.15.3, electron-updater 6.8.9; the per-user NSIS installer. Unsigned (§8.6 (backlog.md)); no update feed exists, so the updater is tested with a fake; a real install, UAC prompt, update and MCP registration against real client configs were not exercised |
 | P8 | Background-state matrix, endurance, parallelism limits, docs sync | `setup/matrix.mjs`, `bench.mjs`, `endurance.mjs`; versions, `versionMismatch` and `capabilities` in `browser_status`. Endurance ran 10 minutes per run, not 8 hours; the locked-session and virtual-desktop states were not measured; `capabilities` is configuration, not a probed per-feature set; `maxParallel` stays 8 |
 
 **What was built.**
 
 - **The platform seam** (`extension/lib/platform.js`, `platform-extension.js`, `platform-cdp.js`), and the
   tool runtime moved out of `sw.js` into `tools/index.js` (`runTool`, `status`) and `tools/events.js`,
-  so the same tool modules run in the extension and in the daemon (the skill (constraints-control.md)).
+  so the same tool modules run in the extension and in the daemon (§4.6 (constraints-control.md)).
 - **Engine 2** (`engine/`): browser discovery by PE version, the Chrome for Testing fetcher (pinned
   153.0.8010.52, sha256 trust-on-first-use, Range resume, IPv4/IPv6 retry — Google's storage answered
   HTTP 403 over IPv4 from this location), `launchBrowser` over `--remote-debugging-pipe`, `PipeCdp`,
@@ -2130,7 +2131,7 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   migrated; new `engine2-livetest.mjs`, `stealthtest.mjs`, `matrix.mjs`, `bench.mjs`, `endurance.mjs`.
   Docs: ARCHITECTURE_V2, DAEMON_PROTOCOL, STEALTH, HUMANIZE, engine/README, desktop/README.
 
-**Decisions taken during the build** (ARCHITECTURE_V2 the skill (SKILL.md); D-a answers the owner's requirement that stealth runs be undetectable):
+**Decisions taken during the build** (ARCHITECTURE_V2 §0; D-a answers the owner's requirement that stealth runs be undetectable):
 
 - **D-a — the `AutomationControlled` switch, at stealth only.** Measured on Edge 153.0.4234.32, Chrome
   153 and CfT 153.0.8010.52: `--remote-debugging-pipe` itself makes `navigator.webdriver === true` on every
@@ -2152,7 +2153,7 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   mid-task. The extension now says which extension it is (`instanceId`, `loadId`, open tabs); the
   daemon parks a disconnected one for 10 minutes and gives its engine id, handles, claims and names back.
 
-**Deviations from the design, and why** (all recorded in ARCHITECTURE_V2 the skill (SKILL.md) or in the code that carries them):
+**Deviations from the design, and why** (all recorded in ARCHITECTURE_V2 §0 or in the code that carries them):
 
 - `humanize/` lives under **`extension/humanize/`**: an unpacked extension cannot import outside its
   folder; the daemon imports it from there.
@@ -2160,15 +2161,15 @@ working product; the owner asked for all of them in one release instead of 1.8.0
   by v1's `install.ps1` points there.
 - **One release, 2.0.0**, instead of 1.8.0 … 1.14.0: the owner asked for the whole design in one release.
 - **Web origins are refused** (403 on an `http(s)://` Origin): a page in the person's own browser is not
-  local; without it any site could drive every tab (the skill (security.md)).
+  local; without it any site could drive every tab (§5 (security.md)).
 - **`platform.image`** instead of OffscreenCanvas in `visual.js`: Node has no image decoder and v2 has no
   dependencies, so Engine 2 decodes inside a hidden page of the launched browser.
 - Launch switches beyond the designed list ([engine/README.md](engine/README.md)), each with its measurement in `engine/launch.js`: `msImplicitSignin`
   disabled, `--disable-sync`, `--disable-component-update` omitted at stealth and for warm,
   `--disable-frame-rate-limit` for CfT only, `--screen-info` with a taskbar work area.
-- Auto-attach with **`waitForDebuggerOnStart:true`** (the design said `false`), resuming every held target (the skill (constraints-control.md)).
+- Auto-attach with **`waitForDebuggerOnStart:true`** (the design said `false`), resuming every held target (§4.11 (constraints-control.md)).
 - Humanize profiles inlined as import-free objects in `extension/humanize/profiles.js` rather than
-  `profiles/*.json` (ARCHITECTURE_V2 the skill (components-extension.md)); calibrated profiles in `platform.storage.local`.
+  `profiles/*.json` (ARCHITECTURE_V2 §6); calibrated profiles in `platform.storage.local`.
 
 **Defects the live suites found, and what was done.** Live round 1: the Engine 1 suite (5 full runs,
 Edge 153.0.4234.32 headless). Round 2: the stealth self-test (3 matrix passes, 50 local runs, 96 public
@@ -2207,13 +2208,13 @@ the round-2 fixes have their own entry below.
   the page's measured scroll delta (round 3: a 2000 px scroll hidden 0.55 s in had delivered 3–6 notches
   and 300–600 px, yet said "never received"). Round 3 re-check: 20/20 hidden rows refused in 7–42 ms with
   nothing reaching the page; after the partial fix, reported px = page px 4/4. The relay-timeout text
-  still guesses a dialog (open, the skill (gaps.md)).
+  still guesses a dialog (open, §8.2 (gaps.md)).
 - **The witness called delivered input lost, and lost input delivered.** Round 1/2: the verdict was
   timed from arming, so a slow dispatch outran it — an Engine 2 CDP trace showed the witness armed at
   t=20.7 s, ~64 moves and 19 notches at ~1 s each, the press at t=84.4 s, and the click reported
   not-delivered although the page had it (3/3). Round 2 also found presses on a page that cancels
   `pointerdown` reported lost (it gets no `mousedown`), and hovers/clicks that landed on another element
-  after a scroll reported delivered (CfT 22/22 misses). Fix (the skill (constraints-input.md)a): timed from the end of dispatch,
+  after a scroll reported delivered (CfT 22/22 misses). Fix (§4.3 (constraints-input.md)a): timed from the end of dispatch,
   10-minute safety net answering `expired`, pressed by `pointerdown` OR `mousedown`, armed on the element
   to report `missed` with what was hit; the delivery state tagged into the error text and carried as
   protocol fields (round 3 found it was not machine-visible). Re-check: a minimized-window Engine 2 click
@@ -2224,7 +2225,7 @@ the round-2 fixes have their own entry below.
   runs, the popup stayed at `url ''`, the opener's next goto timed out. Raw probe on Edge and Chrome 153:
   under browser-level auto-attach with `waitForDebuggerOnStart:false` the click did not return within
   15 s; with no auto-attach, 51 ms; resuming held targets, 37–46 ms. Fix: every target attached with
-  `waitForDebuggerOnStart:true` and resumed after its preparation hook has SENT its commands (the skill (constraints-control.md)) —
+  `waitForDebuggerOnStart:true` and resumed after its preparation hook has SENT its commands (§4.11 (constraints-control.md)) —
   36–48 ms in the fixer's probes; the same mechanism made page-opened tabs capture their first load's
   network and carry the persona from their first script. Final: popup checks passed in all 15 stealth
   popup runs; Engine 2 suite 366/0.
@@ -2234,7 +2235,7 @@ the round-2 fixes have their own entry below.
   collapsed to 1.9–8.1 ms (20/22 runs). Ruled out: `--disable-gpu-vsync`, SkiaGraphite/TreesInViz off,
   restored tabs. Fix: `--disable-frame-rate-limit` for CfT only (rAF 17.4 ms; on Chrome/Edge it would
   slow them to 17.4 ms) plus the dispatcher's 80 % interval rule. Measured after: CfT mousemove median
-  16.8–17.3 ms, stealth press holds 60–151 ms (Edge and CfT, round 3). Root cause not isolated (the skill (gaps.md)).
+  16.8–17.3 ms, stealth press holds 60–151 ms (Edge and CfT, round 3). Root cause not isolated (§8.1 (gaps.md)).
 - **Cross-site iframes ignored the persona.** Round 3: under a de-DE/Europe/Berlin persona the
   out-of-process frame reported locale `de` and the host's own time zone (7/7 runs). Fix: overrides and a
   nested auto-attach sent to the held child's own session (`#prepareChild`); a cross-site popup gets its
@@ -2247,7 +2248,7 @@ the round-2 fixes have their own entry below.
   every level in every run, both engines.
 - **Screenshots were visible to the page.** Round 2: a full-page capture made the page see 1–2 resizes
   and a transient 1×1 viewport in 27/50 runs; an element capture `scrollIntoView`ed and left the page
-  scrolled. Fix (the skill (components-extension.md) `capture.js`): wheel reach + viewport clip; full page refused at stealth, disclosed
+  scrolled. Fix (§6.3 (components-extension.md) `capture.js`): wheel reach + viewport clip; full page refused at stealth, disclosed
   at human. Round 3: 0 resizes and 0 scrolls at stealth (520 read-tool calls in the sweep with 0
   page-visible change).
 - **Widevine was missing.** Round 3: `requestMediaKeySystemAccess('com.widevine.alpha')` rejected in
@@ -2341,7 +2342,7 @@ copies (19 mutants in round 2, 11 in the interaction review, 18 for the extensio
 panel); each failed the intended test. The version stayed 2.0.0 throughout (the release contract,
 enforced by `version.test.mjs`); the reports record no commits.
 
-**What remains open** is the skill (gaps.md): headless detectability by UA, pixelscan on headed Edge, the Engine 1
+**What remains open** is §8 (gaps.md): headless detectability by UA, pixelscan on headed Edge, the Engine 1
 infobar, hidden-tab keys as policy, minimized headed Engine 2 at ~1 frame per 1.5 s, the relay-timeout
 wording and overlap, locked-session/virtual-desktop/8-hour runs not measured, bench/endurance/public
 stealth/full matrix/render check not re-run on the final tree, the unsigned installer and never-exercised
@@ -2411,7 +2412,7 @@ round's report.
 - Tests of removed features went with them: the workspace allowlist and its refusals, the redaction
   rule, `requireTabControl`, Follow mode's target, `migrateModeDefault`, bridge port discovery and
   `normaliseDomains`. Tested in their place: a full-access listing keyed by `tabId`, attach making a
-  tab current, the the skill (constraints-input.md) resolution order, `migrateLegacySettings`, one daemon port (the real `g9d` on a
+  tab current, the §4.1 (constraints-input.md) resolution order, `migrateLegacySettings`, one daemon port (the real `g9d` on a
   held private port exits and names the holder), `/health` CORS for extension origins only, version
   skew through the daemon's router, and a project adapter that still lists `workspaceDomains`.
 - Text greps became behaviour where the code allowed it: video capture on a detached tab (the v1
@@ -2434,7 +2435,7 @@ suite (one more mutation changed nothing observable). No version bump: the relea
 ## 2026-09-21 — the v2 design: two engines, one flow (no runtime change)
 
 Wrote the design and phase plan for G9 v2 (a planning document, retired in 3.0.2 once its lasting
-content was in the skill (decisions.md)), after a research and design discussion with the owner. It fixes twelve decisions: no
+content was in §2 (decisions.md)), after a research and design discussion with the owner. It fixes twelve decisions: no
 Chromium fork; the extension stays for authoring (Engine 1) and a launched real Chrome/Edge/Chrome
 for Testing driven over a CDP pipe becomes the execution engine (Engine 2, headless by default); one
 local daemon that any number of agents connect to through an MCP stdio shim; the four control modes,
@@ -2443,18 +2444,18 @@ local trust model); Electron is the desktop shell and installer, never the engin
 input engine with seeded, reproducible pointer/wheel/keyboard behaviour; the cursor rendered in the
 evidence as a pointer track, never in the DOM; stealth as a per-profile level with a self-test.
 
-It recorded the verified Chromium facts behind it (now the skill (verified-facts.md)): a hidden, minimized, occluded, locked-screen
+It recorded the verified Chromium facts behind it (now §2.8 (verified-facts.md)): a hidden, minimized, occluded, locked-screen
 or other-virtual-desktop window stops rendering and silently drops `Input.dispatch*`;
 `--disable-backgrounding-occluded-windows` covers occluded and locked but not minimized; new headless
 creates no platform window; Chrome 136+ needs a non-default `--user-data-dir` for remote debugging;
 App-Bound Encryption prevents any other binary from reading the cookies of a Chrome profile. Sources
-are in the skill (verified-facts.md). Nothing in the runtime changed and no version was bumped; the backlog items
-were absorbed into the phases (their status is the skill (backlog.md)).
+are in §2.8.6 (verified-facts.md). Nothing in the runtime changed and no version was bumped; the backlog items
+were absorbed into the phases (their status is §8.5 (backlog.md)).
 
 ## 2026-09-12 — extension improvement backlog (no runtime change)
 
 Wrote an English implementation backlog for the capability audit (retired in 3.0.2; the items
-and their status are the skill (backlog.md)). Its 17 open items cover input
+and their status are §8.5 (backlog.md)). Its 17 open items cover input
 verification, downloads, ref/frame identity, capture deadlines, frame/shadow coverage, background
 experiments, capture/evidence budgets, HAR fidelity, storage, recovery, multi-client routing,
 Playwright export, portable tests and runtime guidance. Each item includes evidence, source links,
@@ -2462,7 +2463,7 @@ implementation direction and acceptance criteria. Extension-only changes, coordi
 work and platform boundaries are distinguished. No defect was fixed and no version was bumped.
 
 Validation: bridge/MCP 26/26 passed. The extension suite still stops on the missing external QA
-fixture documented in the skill (testing.md); it is not a full pass. Local Markdown links and diff whitespace were
+fixture documented in §7 (testing.md); it is not a full pass. Local Markdown links and diff whitespace were
 checked. Browser behavior was unchanged, so the isolated live suite was not rerun for this document.
 
 ## 2026-09-12 — documentation audit of v1.7.21 (no runtime change)
@@ -2487,14 +2488,14 @@ change: the defects below remain open.
   documentation change and still contain some superseded claims.
 
 Validation evidence from this audit: bridge/MCP 26/26 passed; extension suite stopped on the missing
-external QA flow (the skill (testing.md)). Documentation links, stale current-reference claims and diff whitespace were
+external QA flow (§7 (testing.md)). Documentation links, stale current-reference claims and diff whitespace were
 checked. No full isolated-browser suite was rerun for documentation-only edits.
 
 Newest first. **Every change to this repo gets an entry.**
 
 ## 2026-09-10 — v1.7.0: the panel gets the engine, and three real complaints get answered
 
-> Historical entry. The input/visibility claims below are superseded by the skill (constraints-input.md)a and the 2026-09-12
+> Historical entry. The input/visibility claims below are superseded by §4.3 (constraints-input.md)a and the 2026-09-12
 > audit. Named sessions support addressing, not independent cookie stores or universally reliable
 > background interaction.
 
@@ -2781,8 +2782,8 @@ Tests: **26/26 bridge, 66/66 extension, 59/59 live CDP** — including both cros
 ## 2026-09-11 — v1.7.15: cross-origin iframes, and a `wontfix` that was wrong
 
 > Correction from the 2026-09-12 audit: the closed-Shadow-DOM conclusion at the end of this entry
-> was also wrong. Privileged DOM access exposed a closed root in the real-Edge probe (the skill (testing.md)).
-> Existing locator/recorder coverage is a separate implementation question (the skill (gaps.md)).
+> was also wrong. Privileged DOM access exposed a closed root in the real-Edge probe (§7 (testing.md)).
+> Existing locator/recorder coverage is a separate implementation question (§8 (gaps.md)).
 
 The QA ledger said a cross-origin iframe was `wontfix — a browser limit, no amount of development
 removes it`. **That was wrong, and it sat in the ledger for a day because nobody checked it.** The
@@ -2826,7 +2827,7 @@ Tests: **26/26 bridge, 66/66 extension, 59/59 live CDP.**
 ## 2026-09-11 — v1.7.14: break the network on purpose, and prove the file downloaded
 
 > Correction from the 2026-09-12 audit: interception exists, but the download implementation below
-> calls a `Browser` command unavailable through `chrome.debugger`. Its live watch failed (the skill (testing.md)).
+> calls a `Browser` command unavailable through `chrome.debugger`. Its live watch failed (§7 (testing.md)).
 > Earlier source/stub checks did not prove that downloads could be observed through the extension.
 
 The last two open gaps in the QA ledger are closed. Both were things a tester could describe and
@@ -3270,7 +3271,7 @@ ordering is a fixture, not an accident.
 
 ## 2026-09-04 — v1.6.0, the tests grew a memory
 
-Everything in the skill (regression-memory.md). The short version: a recorded flow now remembers what it
+Everything in §8c (regression-memory.md). The short version: a recorded flow now remembers what it
 normally does, and reports anything new or newly missing even when every
 assertion passes.
 
@@ -3375,7 +3376,7 @@ the port in its side panel, so a script cannot run while an editor's MCP client
 holds that port — the extension is talking to that one. The script detects this
 and refuses with an explanation rather than hanging. Giving the bridge an HTTP
 endpoint for tool calls would remove the restriction and was deliberately NOT
-done: any web page can POST to localhost, and the skill (security.md)'s Origin check is the primary
+done: any web page can POST to localhost, and §5 (security.md)'s Origin check is the primary
 defence precisely because pages must not be able to issue commands.
 
 Verified: PowerShell's MCP layer (spawn, initialize, notifications/initialized,
@@ -3444,7 +3445,7 @@ which needed a tab that is actually being painted and so had been skipped.**
 ## 2026-09-01 — v1.5.1, the live test runs, and three browser stalls it found
 
 > Historical environment observations. The later live suite sometimes receives screencast frames
-> in headless mode; zero frames is not universal. Current capture/input evidence is in §the skill (constraints-input.md)a and 7.
+> in headless mode; zero frames is not universal. Current capture/input evidence is in §§4.3 (constraints-input.md)a and 7.
 
 `setup/isolated-livetest.mjs` had never once passed. Making it work took fixing
 why it could not connect, and then the real browser told us three things no
@@ -3482,7 +3483,7 @@ ZERO — the command succeeds, frames never arrive, and the only symptom was an
 empty video discovered long after the bug had gone. `video_start` now warns
 immediately when the tab is not visible, and `video_stop` explains an empty
 capture instead of returning a bare zero. This is the same shape as the input
-problem in the skill (constraints-input.md)a: the browser accepts the request and quietly does nothing.
+problem in §4.3 (constraints-input.md)a: the browser accepts the request and quietly does nothing.
 
 **The harness can hear the extension now.** A failing run prints the service
 worker's own console and exceptions. Three runs were spent guessing at a hang
@@ -3528,7 +3529,7 @@ whether the new code was in. Small changes take the patch segment.
 ## 2026-09-01 — v1.4.0, the tools were reporting work they had not done
 
 > Historical diagnosis, not current certification. The generic input witness is broken again in
-> v1.7.21, and the audit found working background input in headless Edge. See §the skill (constraints-input.md)a and 8 for the
+> v1.7.21, and the audit found working background input in headless Edge. See §§4.3 (constraints-input.md)a and 8 for the
 > actual defect and the headed states that still need testing.
 
 A full audit — every source file read, all three suites run, and the tool driven
@@ -3571,7 +3572,7 @@ because `select` reported it.
 state write, activity entry, console line and network record in the extension
 hangs behind it. The trigger is one click: the "browser is being debugged"
 infobar's Cancel button fires `onDetach`. All three now reserve state under the
-lock and talk to CDP outside it. the skill (constraints-input.md)'s rule is now enforced by a test.
+lock and talk to CDP outside it. §4.1 (constraints-input.md)'s rule is now enforced by a test.
 
 **Connection status was overwriting configuration.** `setState` mirrored the
 whole `bridge` object to `storage.local` whenever a patch mentioned `bridge` —
@@ -3708,10 +3709,10 @@ actual MCP/WS/CDP/panel chain. `install.ps1` and package scripts run both
 non-browser suites. Final pre-release results: bridge/MCP **26/26**, extension
 **15/15**, isolated Edge **42/42**, plus panel render and Automation interaction.
 
-**Scope recorded, not rediscovered.** the skill (security.md) now makes the trusted-local deployment
+**Scope recorded, not rediscovered.** §5 (security.md) now makes the trusted-local deployment
 decision explicit. Request interception/fault injection and download verification
 were not added superficially; their reliable lifecycle/permission work remains
-documented in the skill (gaps.md). Direct tracker integrations remain agent-owned and generic
+documented in §8 (gaps.md). Direct tracker integrations remain agent-owned and generic
 evidence/export is the integration surface.
 
 ## 2026-09-01 — v1.2.3, upload only worked on pages nobody had styled
@@ -3812,11 +3813,11 @@ moment the tab moves on.
 
 ## 2026-09-01 — v1.2.0, recorder, replay, and issue capture
 
-The three subsystems designed in the skill (recorder.md), built. 12 tools → 14: `browser_recording`
-and `browser_issue`, grouped rather than flat, keeping the skill (constraints-input.md)'s budget (~4.7k
+The three subsystems designed in §8b (recorder.md), built. 12 tools → 14: `browser_recording`
+and `browser_issue`, grouped rather than flat, keeping §4.4 (constraints-input.md)'s budget (~4.7k
 tokens of definitions, against the 18k `chrome-devtools-mcp` spends).
 
-`lib/locators.js` is the core, and the skill (recorder.md) explains why. Verified live before
+`lib/locators.js` is the core, and §8b (recorder.md) explains why. Verified live before
 anything was built on top of it: the names it generates match `browser_snapshot`
 exactly on all five controls of the test page, and all three recorded elements
 survived a simulated redeploy that regenerated every id, replaced every class
@@ -3847,7 +3848,7 @@ tool rather than reading it. All twelve tools have now been exercised live
 against Edge, on both the seeded test page and a real heavy application. This is
 the baseline that feature work starts from — hence the minor bump.
 
-**Two deliberate omissions closed, both flagged in the skill (gaps.md) since v1.0.0.**
+**Two deliberate omissions closed, both flagged in §8 (gaps.md) since v1.0.0.**
 
 - `scripting` and `downloads` are gone from the manifest. Neither was ever
   called; grep confirms no reference in any module. They cost the user two extra
@@ -3988,7 +3989,7 @@ typed"* — leaving the value untouched rather than appending to it.
 
 **Two design claims measured, both hold.** `browser_network status:"pending"`
 returns a genuinely in-flight request (`status: null`, `durationMs: null`). And
-the skill (constraints-input.md)'s drag claim: dragging a `draggable="true"` button produced the full native
+§4.3 (constraints-input.md)'s drag claim: dragging a `draggable="true"` button produced the full native
 sequence — `dragstart`, seven `drag`, `dragenter`, `dragover`, `drop`,
 `dragend`. Chromium promotes the interpolated mouse moves into a real HTML5
 drag; a single source→target jump would not. `mouseup: 0` on the page's own
@@ -4028,7 +4029,7 @@ button instead of a blank rectangle. Also confirmed live: `emulate` offline
 (`navigator.onLine: false`, fetch failed) and manual `width`/`height`,
 `key` with `repeat: 3` (three keydowns), and `F2` → `code: "F2"`, `keyCode: 113`.
 
-**the skill (constraints-input.md)'s central claim, measured for the first time.** A field with a
+**§4.3 (constraints-input.md)'s central claim, measured for the first time.** A field with a
 `keydown` filter that rejects non-digits:
 
 | mode | typed | landed |
@@ -4036,7 +4037,7 @@ button instead of a blank rectangle. Also confirmed live: `emulate` offline
 | per-character (default) | `12ab34` | `1234` — filter respected |
 | `fast: true` | `56cd78` | `cd` got through — filter bypassed |
 
-That is exactly the trade-off the skill (constraints-input.md) describes, and it is now evidence rather
+That is exactly the trade-off §4.3 (constraints-input.md) describes, and it is now evidence rather
 than reasoning. `insertText` is one IME-style insertion; the page never sees
 per-key events and never gets to reject anything.
 
@@ -4053,7 +4054,7 @@ Two changes, and the second matters more than the first:
 - Selection now goes through the DOM (`this.select()`), not a key chord.
   Selecting is not an edit, so doing it directly costs nothing a framework needs
   to observe — the Delete that follows is still a real trusted key event, and
-  that is what raises `input`/`change`. This is not a retreat from the skill (constraints-input.md): the
+  that is what raises `input`/`change`. This is not a retreat from §4.3 (constraints-input.md): the
   edit stays trusted, only the selection stops being blockable.
 - The clear is **verified**. If the field still holds text, the tool throws and
   names what is left, and types nothing — because typing after a failed clear
@@ -4192,7 +4193,7 @@ when it handles a dialog and when CDP reports there is none, so the recovery the
 error message already names always works. `browser_dialog` being exempt from the
 guard is what makes it the escape hatch.
 
-**Correction to the skill (gaps.md):** it claimed "SPA route changes via `pushState` invalidate
+**Correction to §8 (gaps.md):** it claimed "SPA route changes via `pushState` invalidate
 all refs". Only path changes do. `resolveRef` compares URLs with the hash
 stripped, so hash routing — `#/orders/42`, the common SPA case — keeps its refs,
 which is the correct behaviour and better than documented. Verified both ways.
@@ -4236,7 +4237,7 @@ errors and 469 warnings, nearly all belonging to the site we had left.
 Fixed with `loaderId`, which is the honest key: every request of a document
 carries the same one, including the document request itself. On main-frame
 `Page.frameNavigated`, `pruneToLoader()` keeps exactly the new document's
-requests and drops the console. This also closes the the skill (gaps.md) limitation recorded in
+requests and drops the console. This also closes the §8 (gaps.md) limitation recorded in
 v1.0.9 — **click-driven navigation is now handled too**, since it commits
 through the same event, as is the internal reload in `diagnose.performance`.
 Same-document `pushState` raises `Page.navigatedWithinDocument` instead, so SPA
@@ -4278,7 +4279,7 @@ tab in the panel. `browser_status` at the same moment returned a fully attached
 tab, so the agent side was correct and only the panel was wrong — the panel was
 showing "No tab attached yet" about a tab the agent was actively driving.
 
-That is the worst possible thing for this particular component. the skill (constraints-control.md) makes the
+That is the worst possible thing for this particular component. §4.5 (constraints-control.md) makes the
 panel the trust surface: the user's evidence of what the agent is allowed to
 touch and what it has done. A panel that silently shows stale state is worse
 than one that shows an error, because it invites exactly the wrong conclusion.
@@ -4371,7 +4372,7 @@ unlabelled password input, `2780px content in 1511px viewport`, and
 **1. `checkObscured()` had a false negative — the worst class of bug this
 codebase has.**
 
-the skill (constraints-input.md) says silent misclicks are the worst possible failure and the check is
+§4.3 (constraints-input.md) says silent misclicks are the worst possible failure and the check is
 "deliberately strict". It was not. Clicking the deliberately-covered button
 succeeded, and returned a cheerful `clicked: button "You cannot click me"`.
 
@@ -4419,7 +4420,7 @@ share a `resetPageState()` that does both. Clearing happens **before**
 navigation itself, so a clear afterwards would throw away the single most
 useful record.
 
-Still open, and recorded in the skill (gaps.md): navigation caused by a *click* goes through
+Still open, and recorded in §8 (gaps.md): navigation caused by a *click* goes through
 `Page.frameNavigated`, which does not reset the buffers. Doing it there is not a
 one-line change, because the document request arrives before the event.
 
@@ -4534,7 +4535,7 @@ passes through it.
 - `tools/tabs.js` — `pinTab(tabId, { clearHalt })`. Only the panel's own
   `attachActive` / `attachTab` commands pass it. A stop is a user decision.
 
-The general lesson, recorded in the skill (constraints-control.md): a permission check that lives at one layer
+The general lesson, recorded in §4.5 (constraints-control.md): a permission check that lives at one layer
 only is a permission check with a way around it. The question to ask is not "is
 this checked" but "where else can this capability be reached".
 
@@ -4613,7 +4614,7 @@ still serving `/health`. **20 assertions → 22.**
   Set).
 - `tools.js` header said "11 tools"; there are 12. `browser_navigate`'s
   `timeoutMs` schema advertised a 15000 default while `goto`/`reload` use 30000.
-- README's repo-layout block omitted `livetest.mjs`; the skill (overview.md) here omitted
+- README's repo-layout block omitted `livetest.mjs`; §3 (overview.md) here omitted
   `setup/mcp.example.json`. `.gitignore` did not cover `.vs/`.
 
 `INSTRUCTIONS` and the affected tool descriptions now state the enforced
@@ -4646,7 +4647,7 @@ code.
 Left as a rough edge rather than fixed: `install.ps1` could write `.mcp.json`
 directly instead of asking for a copy-paste. That is the real fix for the class,
 but it writes into the user's project root, so it should be a deliberate choice
-rather than a side effect. See the skill (gaps.md).
+rather than a side effect. See §8 (gaps.md).
 
 ## 2026-08-31 — v1.0.6, livetest ergonomics
 
@@ -4824,7 +4825,7 @@ Lesson worth keeping: a placeholder that *looks* like a path is worse than one t
 
 Complete implementation in one pass.
 
-- Researched and chose the extension + `debugger` architecture over WebDriver and external CDP (the skill (decisions.md)).
+- Researched and chose the extension + `debugger` architecture over WebDriver and external CDP (§2 (decisions.md)).
 - Extension: manifest, service worker router, 4 lib modules, 9 tool modules, side panel, welcome page, generated icons.
 - Bridge: zero-dependency MCP server, RFC 6455 WebSocket server, 12 tool schemas, agent instructions.
 - Setup: `install.ps1`, 15-assertion self-test, static server, test page with 6 deliberate defects.

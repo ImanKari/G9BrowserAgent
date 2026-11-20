@@ -135,13 +135,14 @@ G9BrowserAgent/
 │   └── mcp.example.json          committed template (mcp.json is generated, gitignored)
 ├── scripts/                      standalone MCP automations and their README
 ├── g9.project.example.json       project adapter template
-├── README.md  AIGuide.md
+├── README.md  README.fa.md  CHANGELOG.md  AGENTS.md  CLAUDE.md
+├── .agents/skills/              the knowledge: g9-browser-agent (working on it), g9-browser-agent-host (using it)
 ```
 
 `G9_HOME` (default `%LOCALAPPDATA%\G9BrowserAgent`, else `~/.g9browseragent`) holds `daemon.json`, `daemon.lock`, `settings.json`,
 `engine-versions.log`, `engines/cft-<version>/`, `engines/log/`, `engines/firewall-seen.json`, `profiles/<name>/`, `store/`,
 `runs/<runId>/`, `downloads/<contextId>/`, `extension/` (the desktop-managed unpacked copy) and `logs/`
-(ARCHITECTURE_V2 `CHANGELOG.md`).
+(ARCHITECTURE_V2 §9).
 
 **Where does new code go?** Browser capability → `extension/tools/` (and nothing platform-specific —
 extend `platform.*` instead). Schema/description → `mcp/tools.js`. Routing, ownership, evidence,

@@ -62,7 +62,7 @@ reference `chrome.`, `browser.`, `globalThis.chrome`, `indexedDB`, `OffscreenCan
 `platform-extension.js` must evaluate cleanly where `chrome` does not exist (the daemon imports it).
 Page-side code inside strings passed to `evaluate`/`callOnNode`/`inWorld` is not a violation.
 `setup/unit/seam.test.mjs` enforces the rule with a tokenizer-based source scan plus a Node smoke
-test; extending `platform.*` means changing both implementations and ARCHITECTURE_V2 `overview.md` §3.
+test; extending `platform.*` means changing both implementations and ARCHITECTURE_V2 §3.
 
 ## 4.7 Isolated worlds only (rule R4)
 
@@ -137,7 +137,7 @@ press/release drift and no typos in password fields.
 - **Resolution.** `args.tabId` → `args.session` → the caller's current tab → the default engine's
   current tab. Every agent has its own current tab (set by open, attach, focus, handoff, session). A
   default is never a tab another connected agent owns. Inside an engine, `tools/tabs.js resolveTarget`
-  follows ARCHITECTURE_V2 `constraints-input.md` §4.1 and refuses rather than guesses.
+  follows ARCHITECTURE_V2 §4.1 and refuses rather than guesses.
 - **Ownership and queues.** First mutating call claims; reads (`isReadOnly`) are never refused and
   never queued — and `browser_screenshot` is a read only for `area:"viewport"`: an element or
   full-page capture scrolls or resizes the page, so it claims the tab and queues like any action

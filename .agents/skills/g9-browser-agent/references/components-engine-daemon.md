@@ -58,7 +58,7 @@
 - **`g9d.mjs`** — the CLI (`--port`, `--home`, `--foreground`); a port held by another g9d exits 0
   (two shims raced), held by anything else logs the holder and exits 1; a home another live g9d
   already serves (`home-lock.js`, `G9_HOME/daemon.lock`) exits 0, naming that daemon's port
-  (DAEMON_PROTOCOL `gaps.md` §8).
+  (DAEMON_PROTOCOL §8).
 - **`daemon.js`** — composition: WsServer → Registry → Router → extension relay | EngineManager;
   admin ops; `daemon.json`; idle exit; the log (`G9_HOME/logs/daemon.log`, rotated at 5 MB). The
   `watch` admin op answers `{watching:false, tabId, problem}` when a launched engine's stream did not
@@ -72,7 +72,7 @@
   what the daemon answers itself (`browser_status` overlay, `browser_engine`, `browser_tabs`
   list/open/claim/release/popout/handoff/sessions, store-level recording/issue actions across both
   stores); per-tool timeouts (`G9_TIMEOUT_MS`, default 120 s, as a floor raised per tool — replay 30
-  min, handoff 3 min, …; DAEMON_PROTOCOL `overview.md` §3); `deliveryFields`. (3.4) `caller.deadlineAt` on every call
+  min, handoff 3 min, …; DAEMON_PROTOCOL §3); `deliveryFields`. (3.4) `caller.deadlineAt` on every call
   it sends (a retrying tool budgets from it — screenshots, EXT-04); `abandonCallsOn(handle)` for close;
   `#finishFiles` (fetch, screenshot `savePath`, Engine 1 download paths and hashes; relative paths under
   `<G9_HOME>/files/`, written atomically); waits to 2 h, evaluate to 4 h.

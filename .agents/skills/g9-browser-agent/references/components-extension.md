@@ -9,7 +9,7 @@
 
 ## 6. Component reference
 
-Signatures are in ARCHITECTURE_V2 `overview.md` §3–§11; this section says what each module is for and what must
+Signatures are in ARCHITECTURE_V2 §3–§11; this section says what each module is for and what must
 not be broken.
 
 ## 6.1 Extension — host and seam
@@ -34,7 +34,7 @@ not be broken.
   `sendOnLiveSession` for per-frame acks. v1's functions kept their signatures; v2 added exports
   (`timeoutFor`, `COMMAND_TIMEOUT_MS`, `SLOW_COMMANDS`, `NAVIGATION_COMMANDS`, `timeoutMessage`, `asPerson`,
   `attachHeld`, `forgetTab`, `applyStealthLevel`, `runtimeEnabledTabs`), and `sendOnLiveSession` takes a
-  `sessionId` (ARCHITECTURE_V2 `constraints-input.md` §4.1b). (3.4) Every step before a command is bounded — the debugger
+  `sessionId` (ARCHITECTURE_V2 §4.1b). (3.4) Every step before a command is bounded — the debugger
   attach 10 s, each domain enable 5 s (sent together; one that does not answer is enabled later, when a
   tool needs it), `Target.setAutoAttach` 5 s, the state write 5 s — and one attach per tab runs at a
   time. `CSS` left the attach set (`inspect styles` enables it). `pendingCommands`, `recoverTab`
