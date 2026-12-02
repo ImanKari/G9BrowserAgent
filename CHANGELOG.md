@@ -5,6 +5,20 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-03 — tooling and knowledge, no release: cleanup rule; Chocolatey without the choco CLI
+
+**Why.** Old temp folders and Docker test leftovers filled the owner's system drive until the machine crashed; and the
+Chocolatey channel needed the `choco` CLI, which is not on the release machines.
+
+- **Cleanup is a rule** (`AGENTS.md`, `working.md` "Testing safely", host `agent-use.md`): at the end of every task an
+  agent deletes every temp folder, test profile, package, clone and Docker container, image, volume and build cache it
+  made (and closes the tabs and launched browsers it opened), and says what it removed in the report.
+- **`setup/channels/channels.mjs` — Chocolatey:** packs the `.nupkg` with `choco` when present, otherwise with Windows
+  PowerShell's `System.IO.Packaging` (an OPC package with the nuspec's manifest relationship), removing its helper files
+  afterwards, and pushes with `dotnet nuget push`. The nuspec gains `packageSourceUrl` and `docsUrl`; the
+  `VERIFICATION.txt` file is gone (the installer is downloaded from the release, which needs none). 3.12.1 was pushed
+  this way and is in moderation.
+
 ## 2026-12-02 — v3.12.1: on npm and in the MCP Registry; channel tooling for every catalogue
 
 **Why.** The owner asked for G9BrowserAgent to be listed wherever developers look for an MCP server or a desktop

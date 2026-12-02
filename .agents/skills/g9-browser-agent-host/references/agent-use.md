@@ -34,6 +34,8 @@ the habits that make browser work reliable. Every tool and argument: `docs/REFER
 - Never approve a recording, baseline or known-world change on your own initiative: approval is the person's act.
 - When the task is done: `browser_tabs action:"finish"` — releases your tabs; the last agent's finish detaches the debugger
   from the person's browser (the "being debugged" bar goes away).
+- Then clean up, always: close the tabs and launched browsers you opened, and delete every temp file, temp `G9_HOME`,
+  test profile, download and Docker container, image or volume the task made. Leftovers fill the disk.
 
 ## Evidence and issues
 

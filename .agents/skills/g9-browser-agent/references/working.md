@@ -66,6 +66,13 @@ one without recording why.
 A temp `G9_HOME`, temp profiles, random ports in 18000–18999 (never 8765, never an OS-chosen port), never a person's browser
 profile, registry or MCP client configuration, no on-screen windows, and kill only processes the test started.
 
+**Clean up at the end of every task, always** (owner's rule, 2026-12-03: leftover temp folders, test profiles and Docker
+test images once filled drive C: and crashed the machine). Before the report, remove everything the task created: temp
+`G9_HOME`s and profiles, downloaded browsers and packages, `npm pack` tarballs and install folders, clones, build outputs
+outside the repository, Docker containers, images, volumes and build cache made for a test (`docker rm`, `docker rmi`,
+`docker volume rm`, `docker builder prune`), and the processes the test started. Say in the report what was removed; a
+leftover that must stay (a cache a later step needs) is named with its path and size.
+
 ## Git, versions, releases
 
 - Work on `main`, no branch, no pull request; `git pull --rebase` before every push; commit as soon as a change is verified,

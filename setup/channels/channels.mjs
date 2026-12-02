@@ -157,6 +157,8 @@ R.chocolatey = (s) => ({ files: {
     <owners>${OWNER}</owners>
     <projectUrl>${REPO_URL}</projectUrl>
     <projectSourceUrl>${REPO_URL}</projectSourceUrl>
+    <packageSourceUrl>${REPO_URL}/tree/main/setup/channels</packageSourceUrl>
+    <docsUrl>${REPO_URL}#readme</docsUrl>
     <licenseUrl>${REPO_URL}/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <bugTrackerUrl>${REPO_URL}/issues</bugTrackerUrl>
@@ -189,12 +191,6 @@ $uninstaller = Join-Path $env:LOCALAPPDATA 'Programs\\G9BrowserAgent\\Uninstall 
 if (Test-Path $uninstaller) {
   Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
 }
-`,
-  'tools/VERIFICATION.txt': `VERIFICATION
-The installer is downloaded from the project's GitHub release:
-  ${s.exe.url}
-SHA-256: ${s.exe.sha256}
-The same value is listed in ${dl('SHA256SUMS.txt')}.
 `,
 } });
 
@@ -284,6 +280,42 @@ function extensionZip() {
   return zip;
 }
 
+/**
+ * A .nupkg is an OPC package: the nuspec at its root, linked by a manifest relationship, plus the files.
+ * `choco pack` when it is installed; otherwise Windows PowerShell's System.IO.Packaging writes the same thing.
+ */
+function packNupkg(dir, nupkg) {
+  fs.rmSync(nupkg, { force: true });
+  try { execFileSync('choco', ['pack', path.join(dir, 'g9browseragent.nuspec'), '--outputdirectory', dir], { stdio: 'ignore' }); if (fs.existsSync(nupkg)) return; } catch { /* no choco */ }
+  if (process.platform !== 'win32') throw new Error('packing a .nupkg needs choco, or Windows PowerShell');
+  const ps1 = path.join(dir, '..', 'pack-nupkg.ps1');
+  fs.writeFileSync(ps1, `param([string]$Dir, [string]$Out)
+Add-Type -AssemblyName WindowsBase
+$pkg = [System.IO.Packaging.Package]::Open($Out, [System.IO.FileMode]::Create)
+try {
+  Get-ChildItem -Path $Dir -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($Dir.Length).TrimStart('\\').Replace('\\', '/')
+    $uri = [System.IO.Packaging.PackUriHelper]::CreatePartUri([System.Uri]::new($rel, [System.UriKind]::Relative))
+    $part = $pkg.CreatePart($uri, 'application/octet', [System.IO.Packaging.CompressionOption]::Maximum)
+    $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+    $s = $part.GetStream(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
+    if ($rel -like '*.nuspec') { [void]$pkg.CreateRelationship($uri, [System.IO.Packaging.TargetMode]::Internal, 'http://schemas.microsoft.com/packaging/2010/07/manifest') }
+  }
+} finally { $pkg.Close() }
+`);
+  const src = path.join(dir, '..', 'chocolatey-src');
+  fs.rmSync(src, { recursive: true, force: true });
+  fs.mkdirSync(src);
+  fs.cpSync(path.join(dir, 'g9browseragent.nuspec'), path.join(src, 'g9browseragent.nuspec'));
+  fs.cpSync(path.join(dir, 'tools'), path.join(src, 'tools'), { recursive: true });
+  try {
+    execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Dir', src, '-Out', nupkg], { stdio: 'inherit' });
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(ps1, { force: true });
+  }
+}
+
 // ---------- publishers ----------
 const P = {};
 
@@ -368,12 +400,14 @@ P.winget = async (r) => {
 };
 
 P.chocolatey = async (r, dir) => {
-  const key = env('CHOCOLATEY_API_KEY');
+  const key = env('CHOCOLATEY_API_KEY', 'G9BA_CHOCOLATEY_APIKEY');
   if (!key) return 'skipped: CHOCOLATEY_API_KEY is not set';
-  if (dryRun) return 'would pack and push';
-  execFileSync('choco', ['pack', path.join(dir, 'g9browseragent.nuspec'), '--outputdirectory', dir], { stdio: 'inherit' });
-  execFileSync('choco', ['push', path.join(dir, `g9browseragent.${VERSION}.nupkg`), '--source', 'https://push.chocolatey.org/', '--api-key', key], { stdio: 'inherit' });
-  return `pushed g9browseragent ${VERSION} (moderation follows)`;
+  const nupkg = path.join(dir, `g9browseragent.${VERSION}.nupkg`);
+  packNupkg(dir, nupkg);
+  if (dryRun) return `would push ${nupkg}`;
+  // A .nupkg is pushed the NuGet way; no choco CLI needed (dotnet ships the client).
+  execFileSync('dotnet', ['nuget', 'push', nupkg, '--source', 'https://push.chocolatey.org/', '--api-key', key], { stdio: 'inherit' });
+  return `pushed g9browseragent ${VERSION} (moderation follows: https://community.chocolatey.org/packages/g9browseragent)`;
 };
 
 P.aur = async (r, dir) => {
