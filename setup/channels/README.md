@@ -21,7 +21,7 @@ registry checks the npm package's `mcpName`).
 | `homebrew` | the tap `<owner>/homebrew-tap`, `Casks/g9browseragent.rb` (created on first run) | `GITHUB_TOKEN` | `publish homebrew` |
 | `winget` | a pull request to `microsoft/winget-pkgs` (`<Owner>.G9BrowserAgent`) from the owner's fork | `GITHUB_TOKEN` | `publish winget`; the first PR needs the owner's CLA comment |
 | `chocolatey` | the community package `g9browseragent` (moderated) | `CHOCOLATEY_API_KEY`, the `choco` CLI | `publish chocolatey` |
-| `aur` | the AUR package `g9browseragent-bin`, from the `.deb` | `AUR_SSH_KEY_FILE` | `publish aur` |
+| `aur` | the AUR package `g9browseragent-bin`, from the `.deb` | `AUR_SSH_KEY_FILE` or `AUR_SSH_KEY` | `publish aur` |
 | `extension-zip` | the extension as the stores take it | — | `render extension-zip` |
 | `chrome` | the Chrome Web Store item | `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_ITEM_ID` | `publish chrome` (review follows) |
 | `edge` | the Edge Add-ons product | `EDGE_CLIENT_ID`, `EDGE_API_KEY`, `EDGE_PRODUCT_ID` | `publish edge` (review follows) |

@@ -12,7 +12,7 @@
  *   GITHUB_TOKEN (or GITHUB_PAT)  homebrew tap, winget pull request, MCP Registry login
  *   NPM_TOKEN (or NPMTOKEN)       npm
  *   CHOCOLATEY_API_KEY            chocolatey (needs the choco CLI)
- *   AUR_SSH_KEY_FILE              aur (a private key file registered with the AUR account)
+ *   AUR_SSH_KEY_FILE or AUR_SSH_KEY  aur (a private key registered with the AUR account: a file, or the key itself)
  *   CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, CWS_ITEM_ID      Chrome Web Store
  *   EDGE_CLIENT_ID, EDGE_API_KEY, EDGE_PRODUCT_ID                          Edge Add-ons
  * A channel whose key is missing is reported and skipped; the others still run.
@@ -362,10 +362,16 @@ P.chocolatey = async (r, dir) => {
 };
 
 P.aur = async (r, dir) => {
-  const keyFile = env('AUR_SSH_KEY_FILE');
-  if (!keyFile) return 'skipped: AUR_SSH_KEY_FILE is not set';
+  let keyFile = env('AUR_SSH_KEY_FILE');
+  const keyText = env('AUR_SSH_KEY', 'G9BA_AUR_SSHKEY');
+  if (!keyFile && !keyText) return 'skipped: AUR_SSH_KEY_FILE (or AUR_SSH_KEY, the key itself) is not set';
   if (dryRun) return 'would push PKGBUILD and .SRCINFO';
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'g9aur-'));
+  if (!keyFile) {
+    keyFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'g9aurkey-')), 'id');
+    fs.writeFileSync(keyFile, keyText.endsWith('\n') ? keyText : keyText + '\n', { mode: 0o600 });
+    process.on('exit', () => fs.rmSync(path.dirname(keyFile), { recursive: true, force: true }));
+  }
   const sshCmd = `ssh -i "${keyFile.replace(/\\/g, '/')}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`;
   const git = (...a) => execFileSync('git', a, { cwd: work, stdio: 'inherit', env: { ...process.env, GIT_SSH_COMMAND: sshCmd } });
   git('clone', 'ssh://aur@aur.archlinux.org/g9browseragent-bin.git', '.');
