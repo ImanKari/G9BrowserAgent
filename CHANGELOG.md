@@ -18,6 +18,9 @@ Chocolatey channel needed the `choco` CLI, which is not on the release machines.
   afterwards, and pushes with `dotnet nuget push`. The nuspec gains `packageSourceUrl` and `docsUrl`; the
   `VERIFICATION.txt` file is gone (the installer is downloaded from the release, which needs none). 3.12.1 was pushed
   this way and is in moderation.
+- **Two field findings recorded** (`gaps.md` §8.2), from listing the product on public sites with it: controls inside a
+  modal's shadow root reported as covered by the modal's own host (`force:true` worked), and `set_value` of long text
+  at the human level running past its deadline.
 
 ## 2026-12-02 — v3.12.1: on npm and in the MCP Registry; channel tooling for every catalogue
 
