@@ -351,7 +351,14 @@ P.winget = async (r) => {
   const me = (await gh('GET', 'user')).login;
   let fork = await gh('GET', `repos/${me}/winget-pkgs`);
   if (!fork) { await gh('POST', `repos/${upstream}/forks`, { default_branch_only: true }); for (let i = 0; i < 20 && !fork; i++) { await new Promise((x) => setTimeout(x, 5000)); fork = await gh('GET', `repos/${me}/winget-pkgs`); } }
-  const base = await gh('GET', `repos/${upstream}/git/ref/heads/master`);
+  // A ref in the fork may only point at a commit the fork has: bring its master up to date, then branch from it.
+  for (let i = 0; i < 10; i++) {
+    try { await gh('POST', `repos/${me}/winget-pkgs/merge-upstream`, { branch: 'master' }); break; } catch (err) {
+      if (i === 9) throw err;
+      await new Promise((x) => setTimeout(x, 6000)); // a fork just made is still being copied
+    }
+  }
+  const base = await gh('GET', `repos/${me}/winget-pkgs/git/ref/heads/master`);
   const branch = `${WINGET_ID}-${VERSION}`;
   const had = await gh('GET', `repos/${me}/winget-pkgs/git/ref/heads/${branch}`);
   if (!had) await gh('POST', `repos/${me}/winget-pkgs/git/refs`, { ref: `refs/heads/${branch}`, sha: base.object.sha });
