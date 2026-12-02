@@ -47,6 +47,11 @@ one without recording why.
   tool description stays under 700 characters (what it is for, its one pitfall, its guide); everything else goes into the
   topic guide, per-argument detail into the schema. `setup/unit/guides.test.mjs` enforces the sizes and that every tool,
   action and topic a guide names exists. A capability is not finished until its guide explains it.
+- **(3.11) An argument has three homes:** its full text in `mcp/tools.js TOOLS` (the per-tool reference prints it), its
+  short wire form (`BRIEFS`, or `ADVANCED` for a tuning knob — `constraints-input.md` §4.4; tools/list ≤ 6,000 tokens),
+  and a line in `daemon/skew.js ARGUMENTS_SINCE` for the release that adds it (how a call relayed to an older extension
+  names the argument it does not know). A rule an agent must never miss goes in the error or result text too: agents do
+  not read guides reliably.
 
 ## Platform rules
 

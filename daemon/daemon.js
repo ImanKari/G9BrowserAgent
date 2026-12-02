@@ -207,7 +207,7 @@ export class Daemon {
       this.#schedulePush();
     });
     this.settings.onChange((_s, patch) => {
-      if ('humanize' in patch || 'stealth' in patch) this.engines.reconfigure();
+      if ('humanize' in patch || 'stealth' in patch || 'controlExtensions' in patch) this.engines.reconfigure();
     });
   }
 

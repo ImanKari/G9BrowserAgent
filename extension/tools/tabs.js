@@ -44,7 +44,71 @@ const BLOCKED_HOSTS = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.c
 export function isAttachable(url = '') {
   const u = String(url ?? '');
   if (/^about:/i.test(u)) return /^about:blank([?#]|$)/i.test(u);
+  if (controlledExtensionOf(u)) return true;
   return !BLOCKED.test(u) && !BLOCKED_HOSTS.test(u);
+}
+
+/**
+ * (3.11) Other extensions whose own pages agents may drive: the daemon's settings.controlExtensions,
+ * set by the daemon on every call it relays (caller.controlExtensions, runTool) and by the engine
+ * manager at start and on a settings change. Empty by default: every extension page is refused.
+ * Module state, not storage: an evicted worker forgets it until the next call says it again, and an
+ * empty list is the safe direction.
+ */
+let controlExtensions = [];
+
+export function setControlExtensions(list) {
+  controlExtensions = Array.isArray(list) ? list.map((x) => String(x).toLowerCase()).filter((x) => x === '*' || /^[a-p]{32}$/.test(x)) : [];
+}
+
+export function getControlExtensions() {
+  return [...controlExtensions];
+}
+
+/** The id in a chrome-extension:// URL, or null. */
+export function extensionIdOf(url = '') {
+  return /^chrome-extension:\/\/([a-p]{32})(?:[/?#]|$)/i.exec(String(url ?? ''))?.[1]?.toLowerCase() ?? null;
+}
+
+/** G9BrowserAgent's own extension id in Engine 1 (null in a launched engine). Its pages are never driven. */
+function selfExtensionId() {
+  try {
+    return extensionIdOf(platform.runtime.getURL?.('') ?? '');
+  } catch {
+    return null;
+  }
+}
+
+/** The extension id of `url` when the settings allow driving its pages, else null. Never G9BrowserAgent's own. */
+export function controlledExtensionOf(url = '') {
+  const id = extensionIdOf(url);
+  if (!id || id === selfExtensionId()) return null;
+  return controlExtensions.includes('*') || controlExtensions.includes(id) ? id : null;
+}
+
+/**
+ * (3.11) Why another extension's page is refused, with exactly what would change that. Measured
+ * (2026-12-02, headless, a test extension): a launched engine's pipe drove such a page (evaluate, a
+ * trusted click, a screenshot) on Edge 158 and Chrome for Testing 153 with no extra switch (Chrome 158
+ * too, measured only with --enable-unsafe-extension-debugging, which loading the test extension needed);
+ * an extension's chrome.debugger was refused ("Cannot access a chrome-extension:// URL of different
+ * extension") everywhere except Chrome for Testing (Chromium) started with --extensions-on-chrome-urls.
+ */
+function extensionPageRefusal(tabId, url) {
+  const id = extensionIdOf(url);
+  if (id && id === selfExtensionId()) {
+    return `Tab ${tabId} is G9BrowserAgent's own page (${internalName(url)}): its side panel holds Stop and Resume, so no agent drives it, whatever the settings say.`;
+  }
+  return `[code: extension_page] Tab ${tabId} is on ${internalName(url)}, another extension's own page. Agents may drive it only when the ` +
+    `owner allows that extension: add "${id ?? '<extension id>'}" to controlExtensions in G9BrowserAgent's settings.json (G9_HOME; the ` +
+    'person or operator edits it and restarts the daemon — agents cannot). Then a launched engine can drive it; the person\'s browser ' +
+    'only when it is Chromium started with --extensions-on-chrome-urls (a G9 browser node adds that switch when the list is set).';
+}
+
+/** The refusal for any page isAttachable says no to: another extension's page gets its own text. */
+function notControllable(tabId, url) {
+  if (extensionIdOf(url)) return extensionPageRefusal(tabId, url);
+  return `Tab ${tabId} is on ${internalName(url)}, a browser-internal page that cannot be controlled.`;
 }
 
 /** Where the last focused ORDINARY browser window is remembered. */
@@ -136,6 +200,7 @@ async function currentOrActive(state, { strict }) {
       // The attached tab navigated to a browser page. Falling through to
       // "whatever is active" would silently move the agent to another tab.
       if (!strict) return null;
+      if (extensionIdOf(current.url)) throw new Error(`${extensionPageRefusal(state.currentTabId, current.url)} Or navigate it back to a web page.`);
       throw new Error(
         `The current tab (${state.currentTabId}) is on ${internalName(current.url)}, a browser-internal page ` +
           `that cannot be controlled. Navigate it back to a web page, or attach another tab.`,
@@ -192,9 +257,7 @@ async function requireTab(tabId, state = null) {
     if (s?.currentTabId === tabId) await setState({ currentTabId: null }).catch(() => {});
     throw new Error(`Tab ${tabId} no longer exists — it was probably closed. Call browser_tabs action:"list".`);
   }
-  if (!isAttachable(tab.url)) {
-    throw new Error(`Tab ${tabId} is on ${internalName(tab.url)}, a browser-internal page that cannot be controlled.`);
-  }
+  if (!isAttachable(tab.url)) throw new Error(notControllable(tabId, tab.url));
   return tab;
 }
 
@@ -310,6 +373,7 @@ export async function attachTab(tabId = null, { clearHalt = false, log = true } 
   if (!tab) {
     throw new Error(tabId != null ? `Tab ${tabId} does not exist.` : 'No active tab to attach.');
   }
+  if (!isAttachable(tab.url) && extensionIdOf(tab.url)) throw new Error(notControllable(tab.id, tab.url));
   if (!isAttachable(tab.url)) {
     // Say whose rule this is, and what to do instead.
     //

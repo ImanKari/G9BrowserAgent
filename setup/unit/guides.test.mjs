@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { TOOLS, INSTRUCTIONS } from '../../mcp/tools.js';
+import { TOOLS, INSTRUCTIONS, wireTools, ADVANCED, BRIEFS, autoBrief, unknownArguments } from '../../mcp/tools.js';
 import { GUIDES, GUIDE_TOPICS, guideIndex, toolReference, readGuide } from '../../mcp/guides.js';
 import { createMcpServer } from '../../mcp/server.mjs';
 
@@ -57,6 +57,47 @@ test('every topic is a readable guide; the reference lists every argument of a t
   assert.equal(readGuide(''), guideIndex());
   assert.match(readGuide('nope'), /^No guide named "nope"[\s\S]*# G9BrowserAgent guides/);
   assert.equal(toolReference('browser_nope'), null);
+});
+
+test('(3.11) tools/list is compact: within its token budget, every word still in the reference, hidden arguments still accepted', async () => {
+  const wire = wireTools();
+  const tokens = Math.round(JSON.stringify(wire).length / 4);
+  const full = Math.round(JSON.stringify(TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations }))).length / 4);
+  console.log(`    tools/list ≈ ${tokens} tokens (the full schemas ≈ ${full}; the field report measured ≈ 14,100 on 3.10.0)`);
+  assert.ok(tokens <= 6_000, `tools/list is ${tokens} tokens; the budget is 6,000 (it was 14,100)`);
+  assert.deepEqual(wire.map((t) => t.name), TOOLS.map((t) => t.name));
+  for (const tool of TOOLS) {
+    const w = wire.find((t) => t.name === tool.name);
+    const props = tool.inputSchema.properties;
+    assert.ok(w.description.length <= 460, `${tool.name}: its brief is ${w.description.length} characters`);
+    assert.match(w.description, /Guides?: |guide:"/, `${tool.name}: the brief names its guide`);
+    for (const [key, p] of Object.entries(w.inputSchema.properties)) {
+      assert.ok(key in props, `${tool.name}.${key} on the wire exists in the full schema`);
+      assert.deepEqual(p.enum, props[key].enum, `${tool.name}.${key}: the same enum`);
+      assert.equal(p.default, props[key].default, `${tool.name}.${key}: the same default`);
+      assert.ok(!p.description || p.description.length <= 160, `${tool.name}.${key}: a short phrase (${p.description?.length})`);
+    }
+    for (const key of tool.inputSchema.required ?? []) assert.ok(key in w.inputSchema.properties, `${tool.name}: the required ${key} is advertised`);
+    for (const key of ADVANCED[tool.name] ?? []) {
+      assert.ok(key in props, `ADVANCED ${tool.name}.${key} is a real argument`);
+      assert.ok(!(key in w.inputSchema.properties), `${tool.name}.${key} is not advertised`);
+      assert.deepEqual(unknownArguments(tool.name, { [key]: 1 }), [], `${tool.name}.${key} is still accepted`);
+      assert.ok(toolReference(tool.name).includes(`\`${key}\``), `${tool.name}.${key} is in the reference`);
+    }
+    if ((ADVANCED[tool.name] ?? []).length) assert.match(w.description, new RegExp(`guide:"tool:${tool.name}"`), `${tool.name}: the brief says where the rarer arguments are`);
+  }
+  for (const key of Object.keys(BRIEFS)) {
+    const [tool, arg] = key.split('.');
+    assert.ok(toolByName.has(tool), `BRIEFS ${key}: the tool exists`);
+    if (arg) assert.ok(arg in toolByName.get(tool).inputSchema.properties, `BRIEFS ${key}: the argument exists`);
+  }
+  assert.equal(autoBrief('For action:"wait" — wait until this text appears. More detail here.'), '(wait) wait until this text appears');
+  assert.equal(autoBrief('Modifier keys held during the action, e.g. ["Control"] for Ctrl+click. More.'), 'Modifier keys held during the action, e.g. ["Control"] for Ctrl+click');
+  assert.equal(autoBrief('What to do.'), '');
+  // What a client receives is the compact list.
+  const link = { name: null, welcome: null, call: async () => ({}) };
+  const listed = (await createMcpServer(link).handle({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })).result.tools;
+  assert.equal(Math.round(JSON.stringify(listed).length / 4) <= 6_200, true, 'the server lists the compact definitions');
 });
 
 test('the MCP server serves the guides as resources and through browser_status guide, with no daemon', async () => {

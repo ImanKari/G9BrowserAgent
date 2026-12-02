@@ -103,7 +103,10 @@ G9BrowserAgent/
 │                                 paths.js, home-lock.js, project.js, flows.js, extension-update.js,
 │                                 calls.js (3.5: the call log — call ids, opId, pending answers, late outcomes),
 │                                 hostwatch.js (3.8.7: memory of the local servers under test and of the daemon),
-│                                 survivors.js (3.10: the launched engines and tabs a restart would take)
+│                                 survivors.js (3.10: the launched engines and tabs a restart would take),
+│                                 partial.js (3.11: a finished download left as .crdownload, recovered on request),
+│                                 capture-health.js (3.11: per-engine screenshot health), skew.js (3.11: the arguments
+│                                 each version added — the extension/daemon skew hint)
 ├── mcp/                          shim.mjs (what an AI client launches), mcp.js (stdio MCP), tools.js (schemas + INSTRUCTIONS);
 │                                 (3.2) link.mjs (the daemon link), server.mjs (tools + resources on a link),
 │                                 http.mjs (MCP over HTTP, bearer token: agents on other machines)

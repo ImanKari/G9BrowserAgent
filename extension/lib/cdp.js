@@ -136,6 +136,20 @@ async function attachOnce(tabId, { log = true } = {}) {
       if (!(await isAttached(tabId))) throw new CdpError(msg, { tabId });
       // It's us from before the SW restarted — carry on.
       fresh = false;
+    } else if (/URL of different extension/i.test(msg)) {
+      // (3.11) Another extension's page, allowed by settings.controlExtensions, in a browser whose rules
+      // forbid it (measured 2026-12-02: Edge 158 and Chrome 158 always; Chrome for Testing 153 unless
+      // started with --extensions-on-chrome-urls). Say what can work instead.
+      const err = new CdpError(
+        `[code: extension_page] The browser refused G9BrowserAgent's debugger on this tab ("${msg}"): Chromium lets an extension ` +
+          'drive another extension\'s page only in a Chromium build started with --extensions-on-chrome-urls — branded Chrome and Edge ' +
+          'refuse it always. Open the page in a launched engine instead (browser_tabs action:"open" url:"chrome-extension://…" ' +
+          'engine:"launched", on a profile that has this extension); on a G9 browser node, restart the node\'s browser so it starts ' +
+          'with the switch (it adds it when settings.controlExtensions is set).',
+        { tabId },
+      );
+      err.errorCode = 'extension_page';
+      throw err;
     } else {
       throw new CdpError(msg, { tabId });
     }

@@ -120,9 +120,10 @@ async function captureWithRetry(tabId, params) {
     const left = callTimeLeft(tabId);
     const second = left == null ? budget.second : Math.min(budget.second, left - CAPTURE_RESERVE_MS);
     if (!(second >= MIN_ATTEMPT_MS)) {
-      throw new Error(
+      throw stuckError(
         `The screenshot did not arrive within ${Math.round(budget.first / 1000)} s and too little of this call's time is left ` +
-          `for a second attempt.${why ? ` ${why}` : ''} Nothing was captured.`,
+          'for a second attempt.',
+        why, await (why ? null : frameRate(tabId)),
       );
     }
     try {
@@ -130,12 +131,46 @@ async function captureWithRetry(tabId, params) {
       return { ...result, stalled: true, why };
     } catch (again) {
       if (!/did not return after/.test(String(again?.message ?? again))) throw again;
-      throw new Error(
-        `The screenshot did not arrive in either attempt (${Math.round(budget.first / 1000)} s, then ${Math.round(second / 1000)} s).` +
-          `${why ? ` ${why}` : ' The page renders no frames.'} Nothing was captured.`,
+      throw stuckError(
+        `The screenshot did not arrive in either attempt (${Math.round(budget.first / 1000)} s, then ${Math.round(second / 1000)} s).`,
+        why, await (why ? null : frameRate(tabId)),
       );
     }
   }
+}
+
+/**
+ * (3.11) A capture that never arrived. With a cause the page or its window names (`why`: hidden,
+ * minimized, behind another tab) that cause is the answer, and nothing about the browser is claimed.
+ * Without one the page is visible and in front, and the error carries code `capture_stuck`: the daemon
+ * counts these per ENGINE (daemon/capture-health.js) — a field report had one shared launched engine
+ * fail every tab's capture for hours while requestAnimationFrame ran at ~43 fps in those very tabs. The
+ * old text said "The page renders no frames", which nobody had measured; `fps` is the measurement.
+ */
+function stuckError(lead, why, fps) {
+  if (why) return new Error(`${lead} ${why} Nothing was captured.`);
+  const measured = fps == null
+    ? 'The page did not answer a frame-rate check either (requestAnimationFrame, 1 s), so the page itself may be hung.'
+    : fps > 0
+      ? `requestAnimationFrame ran at about ${fps} frames per second in the page meanwhile, so the page renders and only the browser's frame capture does not answer — a browser-side (compositor/GPU) problem, not this page's.`
+      : 'requestAnimationFrame ran no frame in 1 s: the page produces no frames although it reports it is visible and in front.';
+  const err = new Error(`${lead} The page reports it is visible, its tab is in front and its window is not minimized. ${measured} Nothing was captured.`);
+  err.errorCode = 'capture_stuck';
+  err.frameRate = fps;
+  return err;
+}
+
+/**
+ * (3.11) Frames per second the page runs requestAnimationFrame at, counted over 1 s in G9BrowserAgent's
+ * isolated world (nothing in the page's own world); null when the page did not answer in 3 s.
+ */
+async function frameRate(tabId) {
+  const n = await inWorld(
+    tabId,
+    'new Promise((done) => { let n = 0; const t0 = performance.now(); const tick = () => { n += 1; if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(n); }; requestAnimationFrame(tick); setTimeout(() => done(n), 1500); })',
+    { timeoutMs: 3_000 },
+  ).catch(() => null);
+  return Number.isFinite(n) ? Math.round(n) : null;
 }
 
 /**

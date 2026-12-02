@@ -29,6 +29,10 @@ export const ERROR_CODES = Object.freeze({
   dialog: 'a JavaScript dialog blocks the page; handle it with browser_dialog',
   timeout: 'the call did not finish in time and was stopped; its effect is unknown — verify before retrying',
   stalled: 'a wait ended early: its condition is false and the page has stopped changing — check with browser_snapshot (stallMs:0 waits on regardless)',
+  wait_failed: 'a batch wait ended on one of its failure conditions (fail:true, failText): the page showed the failure named — read it before retrying',
+  capture_stuck: 'a screenshot never arrived although the page is visible and in front: the browser\'s frame capture is stuck, not the page',
+  capture_broken: 'the engine\'s capture is broken for every tab (2 tabs failed, or a self-check capture failed): launch a fresh engine; retrying will not help',
+  extension_page: 'the tab is another extension\'s own page: allowed only for ids listed in settings.controlExtensions, and on the person\'s browser only where Chromium lets the extension attach',
   halted: 'the user pressed Stop; wait for Resume',
   owned: 'another agent owns the tab',
 });

@@ -819,6 +819,7 @@ export async function status(args = {}) {
     autoAttach: state.autoAttach === 'all' || (state.autoAttach === 'project' && (state.projectDomains ?? []).length > 0),
     ...(platform.name === 'extension' ? { autoAttachMode: state.autoAttach } : {}),
     attachedCount: held.length,
+    ...(await extensionPages(target?.id ?? null)),
     ...(warnings.length ? { warnings } : {}),
     hint: state.halted
       ? 'Stopped by the user. Everything except browser_status is blocked until they press Resume.'
@@ -826,6 +827,25 @@ export async function status(args = {}) {
         ? 'Ready. Start with browser_snapshot to see the page, then use the refs it returns.'
         : 'No tab to act on. Open one with browser_tabs action:"open", or ask the user to attach one ' +
           '(the G9BrowserAgent side panel, or auto-attach).',
+  };
+}
+
+/**
+ * (3.11) What this engine sees of the extensions settings.controlExtensions allows: per id, its pages and
+ * worker running now (platform.debugger.extensionTargets — chrome.debugger.getTargets in the person's
+ * browser, the engine's target list in a launched one). {} when nothing is allowed.
+ */
+async function extensionPages(tabId) {
+  const allowed = tabsTool.getControlExtensions?.() ?? [];
+  if (!allowed.length || typeof platform.debugger.extensionTargets !== 'function') return {};
+  const targets = await platform.debugger.extensionTargets({ tabId }).catch(() => null);
+  if (!targets) return {};
+  const ids = allowed.includes('*') ? [...new Set(targets.map((t) => t.extensionId))] : allowed;
+  return {
+    extensionPages: ids.map((id) => {
+      const mine = targets.filter((t) => t.extensionId === id);
+      return { id, running: mine.length > 0, targets: mine.slice(0, 10).map((t) => ({ type: t.type, url: t.url, ...(t.title ? { title: t.title } : {}) })) };
+    }),
   };
 }
 
@@ -1013,6 +1033,9 @@ export async function runTool(tool, args = {}, caller = null) {
     const entry = TOOLS[tool];
     if (!entry) throw new Error(`Unknown tool "${tool}".`);
     if (signal?.aborted) throw new Error('This call was cancelled before it started; nothing was sent to the page.');
+    // (3.11) The daemon says on every call it relays which other extensions' pages may be driven
+    // (settings.controlExtensions; absent = none). The person's own panel calls change nothing.
+    if (caller?.relayed === true) tabsTool.setControlExtensions?.(caller.controlExtensions ?? []);
 
     const state = await getState();
     if (entry.allowWhenHalted !== true && state.halted) throw new Error(HALTED);

@@ -652,6 +652,7 @@ async function sectionLaunch() {
   const resp = await A.call('browser_navigate', { action: 'wait', response: '/api/missing?after=1', tabId: waitTab, timeoutMs: 15_000 });
   check(resp.ok && resp.data?.response?.status === 404 && /\/api\/missing\?after=1/.test(resp.data?.response?.url ?? ''),
     'wait response: returns the request the page made just before or during the wait, with its status', short(resp.text, 300));
+  await sectionWaitAny(A, waitTab);
   await must(A, 'browser_tabs', { action: 'close', tabId: waitTab });
   await must(A, 'browser_tabs', { action: 'focus', tabId: S.tabMain });
   const hits = await (await fetch(`${S.web}/e2/stats`)).json();
@@ -666,6 +667,81 @@ async function sectionLaunch() {
   const firstDiag = await must(A, 'browser_diagnose', { what: 'health', tabId: S.tabMain });
   check((firstDiag.findings ?? []).some((f) => f.kind === 'network' && /\/api\/missing -> 404/.test(f.message)),
     'first load after open: browser_diagnose reports the failed /api/missing', short(firstDiag.summary));
+}
+
+/**
+ * (3.11) anyOf / failText / settled / quietMs / navigated, a predicate's dead selectors and the page summary of a
+ * wait that ran out — each checked against what the page did and when (field reports, 2026-11-17).
+ */
+async function sectionWaitAny(A, tab) {
+  // 1. A failure text ends the wait as soon as it shows, not at the deadline.
+  await pageEval(A, tab, 'setTimeout(() => { const p = document.createElement("p"); p.textContent = "Sorry: Image generation failed (try later)"; document.body.appendChild(p); }, 700), true');
+  let t0 = Date.now();
+  const failed = await A.call('browser_navigate', { action: 'wait', anyOf: [{ selector: 'img#never-made-77', name: 'image' }], failText: '/generation failed/i', tabId: tab, timeoutMs: 30_000 });
+  let ms = Date.now() - t0;
+  check(failed.ok && failed.data?.satisfied === false && failed.data?.outcome === 'failure' && /failText/.test(failed.data?.matched?.name ?? '') &&
+    /Image generation failed/.test(failed.data?.excerpt ?? '') && ms < 10_000,
+  'anyOf + failText: the failure ends the wait at once (outcome "failure", matched named, excerpt quoted), not at 30 s', `${ms} ms: ${short(failed.data ?? failed.text, 400)}`);
+  check(typeof failed.data?.page?.lastText === 'string' && Array.isArray(failed.data?.page?.busy), 'a failure carries what the page shows (page.lastText, page.busy)', short(failed.data?.page, 300));
+
+  // 2. settled: a reply streamed while a Stop button is up; it ends only after the text is stable AND the button left.
+  await pageEval(A, tab, `(() => {
+    const box = document.createElement('div'); box.id = 'e2reply'; box.textContent = 'Q: hello'; document.body.appendChild(box);
+    const stop = document.createElement('button'); stop.id = 'e2stop'; stop.textContent = 'Stop generating'; document.body.appendChild(stop);
+    const words = ['The', 'answer', 'is', 'forty', 'two', 'and', 'done-e2'];
+    words.forEach((w, i) => setTimeout(() => { box.textContent += ' ' + w; }, 200 * (i + 1)));
+    setTimeout(() => { const c = document.createElement('canvas'); c.width = 8; c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8);
+      const img = new Image(); img.src = c.toDataURL('image/png'); box.appendChild(img); }, 1600);
+    setTimeout(() => stop.remove(), 3200);
+    return true; })()`);
+  t0 = Date.now();
+  const settled = await A.call('browser_navigate', { action: 'wait', settled: '#e2reply', stableMs: 500, tabId: tab, timeoutMs: 20_000 });
+  ms = Date.now() - t0;
+  check(settled.ok && settled.data?.satisfied === true && /answer is forty two and done-e2/.test(settled.data?.text ?? '') && !/Q: hello/.test(settled.data?.text ?? ''),
+    'settled returns the text the region GAINED (the reply), not what was there before', short(settled.data ?? settled.text, 300));
+  check(ms >= 3_000 && ms < 8_000, 'settled waited for the busy Stop button to leave (stable text alone came at ~2 s)', `${ms} ms`);
+  check((settled.data?.images ?? []).length === 1 && /^data:image\/png/.test(settled.data.images[0].src) && settled.data.images[0].width === 8,
+    'settled lists the image the reply added (src, size)', short(settled.data?.images, 200));
+
+  // 2b. A reply already complete before the wait: requireChange:false accepts it once it holds still (the same region,
+  //     named as settled:true + selector — the selector used to be dropped silently).
+  t0 = Date.now();
+  const done = await A.call('browser_navigate', { action: 'wait', anyOf: [{ settled: true, selector: '#e2reply', stableMs: 400, requireChange: false }], tabId: tab, timeoutMs: 10_000 });
+  ms = Date.now() - t0;
+  check(done.ok && done.data?.satisfied === true && done.data?.changed === false && done.data?.matched?.name === 'settled #e2reply' && ms < 4_000,
+    'settled with requireChange:false ends on a region that already holds still (changed:false), and settled:true + selector names that region', `${ms} ms: ${short(done.data ?? done.text, 200)}`);
+
+  // 3. quietMs beside a condition that never comes: ends "quiet", early.
+  t0 = Date.now();
+  const quiet = await A.call('browser_navigate', { action: 'wait', text: 'never-on-this-page-q1', quietMs: 1_000, tabId: tab, timeoutMs: 30_000 });
+  ms = Date.now() - t0;
+  check(quiet.ok && quiet.data?.satisfied === true && quiet.data?.matched?.kind === 'quiet' && ms < 10_000, 'quietMs ends the wait once the page is quiet (matched "quiet")', `${ms} ms: ${short(quiet.data ?? quiet.text, 200)}`);
+
+  // 4. navigated: a client-side route change.
+  await pageEval(A, tab, 'setTimeout(() => history.pushState({}, "", location.pathname + "?route=e2next"), 500), true');
+  const nav = await A.call('browser_navigate', { action: 'wait', anyOf: [{ text: 'never-q2' }, { navigated: true, name: 'route' }], tabId: tab, timeoutMs: 15_000 });
+  check(nav.ok && nav.data?.matched?.name === 'route' && /route=e2next/.test(nav.data?.url ?? ''), 'anyOf navigated:true ends on the URL change and names it', short(nav.data ?? nav.text, 300));
+
+  // 5. A predicate naming a selector that matches nothing: warnings on success, named in a stall.
+  const warned = await A.call('browser_navigate', { action: 'wait', predicate: '!document.querySelector("[data-testid=stop-button-gone77]")', tabId: tab, timeoutMs: 5_000 });
+  check(warned.ok && (warned.data?.warnings ?? []).some((w) => /stop-button-gone77/.test(w)), 'a predicate whose selector matches nothing returns a warning naming it', short(warned.data ?? warned.text, 300));
+  const deadStall = await A.call('browser_navigate', { action: 'wait', predicate: 'document.querySelector(".answer-done-77") !== null', stallMs: 2_000, tabId: tab, timeoutMs: 30_000 });
+  check(!deadStall.ok && /\[code: stalled\]/.test(deadStall.text) && /answer-done-77/.test(deadStall.text) && /The page now:/.test(deadStall.text),
+    'its stall names the dead selector and what the page shows now', short(deadStall.text, 500));
+
+  // 6. A plain timeout says what the page shows now.
+  const timedOut = await A.call('browser_navigate', { action: 'wait', text: 'never-on-this-page-q3', stallMs: 0, tabId: tab, timeoutMs: 1_500 });
+  check(!timedOut.ok && /Timed out/.test(timedOut.text) && /The page now: .*G9BrowserAgent Test Page/.test(timedOut.text) && /its text ends/.test(timedOut.text),
+    'a wait that ran out carries the page summary (title, busy, text tail)', short(timedOut.text, 500));
+
+  // 7. In a batch, a failure condition stops the batch with code wait_failed.
+  const batch = await A.call('browser_recording', { action: 'batch', tabId: tab, steps: [{ action: 'wait', text: 'never-q4', failText: 'Image generation failed', timeoutMs: 10_000 }] });
+  check(batch.data?.ok === false && batch.data?.code === 'wait_failed' && batch.data?.steps?.[0]?.code === 'wait_failed' && /the page says "[^"]*Image generation failed/.test(batch.data?.error ?? ''),
+    'a batch wait that meets its failure stops the batch (code wait_failed, the failure quoted)', short(batch.data ?? batch.text, 300));
+
+  // 8. Malformed conditions are refused before anything is waited for.
+  const bad = await A.call('browser_navigate', { action: 'wait', anyOf: [{ text: 'a', selector: 'b' }], tabId: tab, timeoutMs: 5_000 });
+  check(!bad.ok && /bad_argument/.test(bad.text) && /mixes text \+ selector/.test(bad.text), 'a condition with two kinds is refused (bad_argument)', short(bad.text, 200));
 }
 
 async function sectionStatus() {
@@ -1444,6 +1520,100 @@ async function sectionDownloads() {
   await must(A, 'browser_network', { action: 'stop_downloads', tabId: tab });
   // Close hub tabs so they do not linger into later sections.
   for (const h of hub) await A.call('browser_tabs', { action: 'close', tabId: h.tabId });
+}
+
+/**
+ * (3.11) Bytes the page holds, saved without the download pipeline (field reports: a blob: <a download>
+ * stuck as .crdownload in Edge; generated images on chat apps are blob: URLs). The PAGE makes every
+ * file here and computes its own sha256; each fetch is checked against that, and the saved file on disk.
+ */
+async function sectionSaveBytes() {
+  const { A } = S;
+  const opened = await must(A, 'browser_tabs', { action: 'open', url: S.testUrl });
+  const tab = opened.tabId;
+  await must(A, 'browser_navigate', { action: 'wait', selector: '#e2lab', tabId: tab, timeoutMs: 20_000 }, 'wait for the lab');
+  const page = await pageEval(A, tab, `(async () => {
+    const hex = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const fromB64 = (b64) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const c = document.createElement('canvas'); c.id = 'e2canvas'; c.width = 64; c.height = 48;
+    const g = c.getContext('2d'); g.fillStyle = '#c03'; g.fillRect(0, 0, 64, 48); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 12);
+    document.body.appendChild(c);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const png = await blob.arrayBuffer();
+    const url = URL.createObjectURL(blob);
+    const img = document.createElement('img'); img.id = 'e2gen'; img.alt = 'generated image'; img.src = url; document.body.appendChild(img);
+    await img.decode();
+    const note = new Blob(['hello from the page ' + Math.random()], { type: 'text/plain' });
+    const a = document.createElement('a'); a.id = 'e2blobdl'; a.download = 'e2-note.txt'; a.textContent = 'Save the note'; a.href = URL.createObjectURL(note);
+    document.body.appendChild(a);
+    const bg = document.createElement('div'); bg.id = 'e2bg'; bg.style.cssText = 'width:16px;height:16px;background-image:url("' + url + '")'; document.body.appendChild(bg);
+    const url2 = URL.createObjectURL(blob);
+    const gone = document.createElement('img'); gone.id = 'e2revoked'; gone.src = url2; document.body.appendChild(gone);
+    await gone.decode(); URL.revokeObjectURL(url2);
+    return { url, size: png.byteLength, sha: await hex(png), noteUrl: a.href, noteSize: note.size, noteSha: await hex(await note.arrayBuffer()),
+      canvasSha: await hex(fromB64(c.toDataURL('image/png').split(',')[1])), globals: Object.keys(window).length };
+  })()`);
+  check(page?.sha?.length === 64, 'the page made a PNG blob, a text blob, a canvas, a background image and a revoked blob image', short(page));
+
+  const fetchSaved = async (args, name) => {
+    const r = await A.call('browser_network', { action: 'fetch', savePath: `savebytes/${name}`, tabId: tab, ...args }, 60_000);
+    const onDisk = r.ok && r.data.path && fs.existsSync(r.data.path) ? fs.readFileSync(r.data.path) : null;
+    return { ...r, onDisk };
+  };
+
+  // 1. The blob: URL itself, in G9's isolated world (not the page's: no `via`).
+  const byUrl = await fetchSaved({ url: page.url }, 'gen-url.png');
+  check(byUrl.ok && byUrl.data.sha256 === page.sha && byUrl.data.size === page.size && !byUrl.data.via,
+    'fetch url:"blob:…" — read in G9\'s isolated world (no via:"page"); sha256 = what the page made', short(byUrl.ok ? { sha: byUrl.data.sha256?.slice(0, 16), via: byUrl.data.via, contentType: byUrl.data.contentType } : byUrl.text));
+  check(!!byUrl.onDisk && sha256(byUrl.onDisk) === page.sha, 'savePath: the file on disk is the page\'s PNG', byUrl.data?.path);
+
+  // 2. The <img> by selector and by ref.
+  const bySel = await fetchSaved({ selector: '#e2gen' }, 'gen-sel.png');
+  check(bySel.ok && bySel.data.sha256 === page.sha && bySel.data.source?.from === 'currentSrc' && bySel.data.source?.tag === 'img',
+    'fetch selector:"#e2gen" — the img\'s currentSrc (a blob:), same sha256', short(bySel.ok ? bySel.data.source : bySel.text));
+  // An image has a ref in a FILTERED snapshot (roles), as the guide says.
+  const images = await must(A, 'browser_snapshot', { roles: ['image', 'img'], tabId: tab }, 'snapshot roles:image');
+  const imgRef = /"generated image" \[ref=(e\d+)\]/.exec(images.tree ?? '')?.[1];
+  const byRef = imgRef ? await fetchSaved({ ref: imgRef }, 'gen-ref.png') : { ok: false, text: 'no img ref in the snapshot' };
+  check(byRef.ok && byRef.data.sha256 === page.sha && !!byRef.onDisk && sha256(byRef.onDisk) === page.sha,
+    'fetch ref (img from browser_snapshot) — same sha256, on disk too', short(byRef.ok ? { ref: imgRef, source: byRef.data.source } : byRef.text));
+
+  // 3. The page's own <a download> blob, the canvas, the background image, a data: URL.
+  const link = await fetchSaved({ selector: '#e2blobdl' }, 'note.txt');
+  check(link.ok && link.data.sha256 === page.noteSha && link.data.source?.from === 'href' && /text\/plain/.test(link.data.contentType ?? ''),
+    'fetch selector of an <a download href="blob:…"> — the text the page made, no download', short(link.ok ? { source: link.data.source, contentType: link.data.contentType } : link.text));
+  const canvas = await fetchSaved({ selector: '#e2canvas' }, 'canvas.png');
+  check(canvas.ok && canvas.data.sha256 === page.canvasSha && canvas.data.contentType === 'image/png' && canvas.data.source?.width === 64,
+    'fetch a <canvas> — its PNG, byte-equal to the page\'s own toDataURL', short(canvas.ok ? canvas.data.source : canvas.text));
+  const bg = await fetchSaved({ selector: '#e2bg' }, 'bg.png');
+  check(bg.ok && bg.data.sha256 === page.sha && bg.data.source?.from === 'background-image', 'fetch an element\'s CSS background-image (blob:)', short(bg.ok ? bg.data.source : bg.text));
+  const dataUrl = `data:text/plain;base64,${Buffer.from('g9 data url').toString('base64')}`;
+  const data = await A.call('browser_network', { action: 'fetch', url: dataUrl, tabId: tab });
+  check(data.ok && data.data.text === 'g9 data url' && data.data.sha256 === sha256(Buffer.from('g9 data url')), 'fetch url:"data:…" — the bytes, inline', short(data.ok ? { text: data.data.text, size: data.data.size } : data.text));
+
+  // 4. An img whose blob: URL the page revoked: its pixels, said to be re-encoded.
+  const revoked = await A.call('browser_network', { action: 'fetch', selector: '#e2revoked', savePath: 'savebytes/revoked.png', tabId: tab }, 60_000);
+  const revokedFile = revoked.ok && revoked.data.path && fs.existsSync(revoked.data.path) ? fs.readFileSync(revoked.data.path) : null;
+  check(revoked.ok && revoked.data.reencoded === true && revoked.data.contentType === 'image/png' && pngSize(revokedFile ?? Buffer.alloc(0))?.width === 64,
+    'a revoked blob: <img> comes back as its pixels in PNG, reencoded:true', short(revoked.ok ? { reencoded: revoked.data.reencoded, note: revoked.data.reencodedNote, size: revoked.data.size } : revoked.text));
+  const nothing = await A.call('browser_network', { action: 'fetch', selector: '#e2lab', tabId: tab });
+  check(!nothing.ok && /has no file to fetch|contains \d+ images/.test(nothing.text), 'an element with no file is refused with what it can fetch', short(nothing.text, 200));
+  const several = await A.call('browser_network', { action: 'fetch', selector: 'img[src^="blob:"]', tabId: tab });
+  check(!several.ok && /\[code: ambiguous\].*matched 2 elements/.test(several.text), 'a selector matching several elements is refused (ambiguous), never guessed', short(several.text, 200));
+
+  // 5. The same <a download> through the download pipeline: Engine 2 completes it; a wait that
+  //    times out names the fetch alternative in its own text.
+  await must(A, 'browser_network', { action: 'watch_downloads', tabId: tab });
+  const click = await A.call('browser_interact', { action: 'click', selector: '#e2blobdl', humanize: 'off', tabId: tab });
+  const dl = click.ok ? await A.call('browser_network', { action: 'wait_download', contains: 'e2-note', timeoutMs: 20_000, tabId: tab }, 40_000) : click;
+  check(dl.ok && dl.data.file?.sha256 === page.noteSha, 'Engine 2: the page\'s blob <a download> completes, sha256 = the page\'s text', short(dl.ok ? { state: dl.data.state, sha: dl.data.file?.sha256?.slice(0, 16) } : dl.text));
+  const late = await A.call('browser_network', { action: 'wait_download', contains: 'never-such-file', timeoutMs: 1_500, tabId: tab }, 20_000);
+  check(!late.ok && /browser_network action:"fetch"/.test(late.text) && /savePath/.test(late.text), 'a wait_download timeout says how to save the bytes with action:"fetch"', short(late.text, 300));
+  await must(A, 'browser_network', { action: 'stop_downloads', tabId: tab });
+
+  const globals = await pageEval(A, tab, 'Object.keys(window).length');
+  check(globals === page.globals, 'the page\'s main world gained no globals from any of it', `${page.globals} → ${globals}`);
+  await A.call('browser_tabs', { action: 'close', tabId: tab });
 }
 
 async function stats() {
@@ -2282,6 +2452,76 @@ async function sectionProfileFrom() {
 }
 
 /**
+ * (3.11) Another extension's own page (a VPN extension's popup on a browser node). A test extension
+ * made here (a manifest `key`, so its id is known before launch) is loaded into a launched Edge by a
+ * private daemon of this section (G9_LAUNCH_ARGS, its home inside this run's G9_HOME). Without
+ * settings.controlExtensions its page is refused with the setting named; once the ui client sets it,
+ * the same tab is read, clicked (the PAGE records a trusted click) and captured, and browser_status
+ * reports the extension.
+ */
+async function sectionExtensionPage() {
+  const { publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const der = publicKey.export({ type: 'spki', format: 'der' });
+  const id = [...crypto.createHash('sha256').update(der).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+  const extDir = path.join(S.work, 'ext-probe');
+  fs.mkdirSync(extDir, { recursive: true });
+  fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify({
+    manifest_version: 3, name: 'G9 livetest probe extension', version: '1.0', key: der.toString('base64'),
+    action: { default_popup: 'popup.html' }, background: { service_worker: 'sw.js' },
+  }));
+  fs.writeFileSync(path.join(extDir, 'sw.js'), 'self.addEventListener("install", () => {});');
+  fs.writeFileSync(path.join(extDir, 'popup.html'), '<!doctype html><title>Probe VPN</title><button id="b" style="position:absolute;left:20px;top:20px;width:200px;height:60px">Connect</button><p id="s">disconnected</p><script src="popup.js"></script>');
+  fs.writeFileSync(path.join(extDir, 'popup.js'), 'document.getElementById("b").addEventListener("click", (e) => { document.getElementById("s").textContent = "connected:" + e.isTrusted; });');
+
+  const port = await freePort();
+  const home = path.join(S.home, 'extpage-home');
+  fs.mkdirSync(home, { recursive: true });
+  const daemon = track(spawn(process.execPath, [DAEMON, '--port', String(port), '--home', home], {
+    cwd: home,
+    env: { ...process.env, G9_PROJECT: '', G9_ENGINE_RESUME_MS: '0', G9_LAUNCH_ARGS: JSON.stringify([`--load-extension=${extDir}`, `--disable-extensions-except=${extDir}`]) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  }));
+  let ui = null;
+  const X = new Mcp('e2-extpage', { G9_PORT: String(port), G9_HOME: home, G9_PROJECT: '' }, home);
+  agents.push(X);
+  try {
+    check(!!(await waitFor(async () => (await health(port)).name === 'g9d', 15_000)), 'a private daemon for this section (its own port and home)', `port ${port}`);
+    await X.init();
+    const launched = await X.call('browser_engine', { action: 'launch', browser: 'edge', headless: true }, 240_000);
+    check(launched.ok && (launched.data?.argv ?? []).some((a) => a.startsWith('--load-extension=')), 'Edge launched with the test extension (G9_LAUNCH_ARGS)', launched.ok ? launched.data.engineId : launched.text);
+    if (!launched.ok) return;
+    const url = `chrome-extension://${id}/popup.html`;
+    const opened = await must(X, 'browser_tabs', { action: 'open', url, engine: launched.data.engineId });
+    await sleep(1_000);
+    const refused = await X.call('browser_snapshot', { tabId: opened.tabId });
+    check(!refused.ok && /\[code: extension_page\]/.test(refused.text) && refused.text.includes(`add "${id}" to controlExtensions`),
+      'not listed: refused, and the refusal names the setting and the id', short(refused.text, 300));
+    ui = await uiClient(port);
+    const set = await ui.admin('settings.set', { patch: { controlExtensions: [id] } });
+    check(set.ok !== false && (set.result?.controlExtensions ?? []).includes(id), 'the ui client sets settings.controlExtensions', short(set.result?.controlExtensions ?? set.error));
+    const snap = await X.call('browser_snapshot', { tabId: opened.tabId });
+    check(snap.ok && /button "Connect"/.test(snap.data?.tree ?? snap.text), 'listed: the extension\'s page is read (snapshot)', short(snap.data?.tree ?? snap.text, 200));
+    const click = await X.call('browser_interact', { action: 'click', role: 'button', name: 'Connect', tabId: opened.tabId });
+    check(click.ok && click.data?.delivery === 'delivered', 'a click on its button is delivered', short(click.ok ? click.data?.delivery : click.text));
+    const pageSaw = await pageEval(X, opened.tabId, 'document.getElementById("s").textContent');
+    check(pageSaw === 'connected:true', 'the PAGE recorded a trusted click', String(pageSaw));
+    const shot = await X.call('browser_screenshot', { tabId: opened.tabId });
+    check(shot.ok && shot.images.length === 1, 'and it is captured (screenshot)', shot.ok ? `${shot.images[0]?.data?.length} b64 chars` : shot.text);
+    const st = await X.call('browser_status', { tabId: opened.tabId });
+    const row = st.data?.controlExtensions?.inThisEngine?.find((e) => e.id === id);
+    check(st.ok && st.data?.controlExtensions?.allowed?.includes(id) && row?.running === true, 'browser_status lists the allowed extension and what runs of it', short(st.data?.controlExtensions));
+    await ui.admin('settings.set', { patch: { controlExtensions: ['b'.repeat(32)] } });
+    const refused2 = await X.call('browser_snapshot', { tabId: opened.tabId });
+    check(!refused2.ok && /extension_page/.test(refused2.text), 'listing ANOTHER extension instead: this page is refused again', short(refused2.text, 200));
+    await X.call('browser_engine', { action: 'stop', engineId: launched.data.engineId, force: true }, 60_000);
+  } finally {
+    await (ui ?? (await uiClient(port).catch(() => null)))?.admin('shutdown').catch(() => null);
+    await waitFor(() => daemon.exitCode != null || daemon.signalCode != null, 20_000, 200);
+  }
+}
+
+/**
  * Edge opens edge://downloads-hub by itself after a download. The product now
  * writes browser.show_hub_popup_on_download_start:false into every profile
  * before launch (engine/manager.js), so a product launch can no longer serve
@@ -2512,6 +2752,7 @@ try {
   await run('emulate', 'device, network, colour scheme', sectionEmulate);
   await run('dialogs', 'confirm, prompt, alert', sectionDialogs);
   await run('downloads', 'downloads end to end, file facts vs served bytes', sectionDownloads);
+  await run('savebytes', 'page bytes saved by fetch (blob:, data:, ref, selector, canvas), no download pipeline', sectionSaveBytes);
   await run('popup', 'a page-opened window (window.open, target=_blank)', sectionPopup);
   await run('har', 'record_har, pin, strict', sectionHar);
   await run('recording', 'record start/stop + replay; FlowSpec import + replay', sectionRecording);
@@ -2527,6 +2768,7 @@ try {
   await run('clean', 'isolated-world cleanliness', async () => { await ensureStealthTab(); await sectionCleanliness(); });
   await run('stealth', 'a stealth engine', sectionStealthEngine);
   await run('profilefrom', 'launch profileFrom: a profile of its own with another profile\'s cookies', sectionProfileFrom);
+  await run('extpage', 'another extension\'s own page: refused unless settings.controlExtensions lists it, then driven', sectionExtensionPage);
   await run('locale', 'a de-DE persona, relaunch without restored tabs, context locale rules', sectionLocale);
   await run('hub', 'Edge downloads-hub without / with the profile preference (raw launches, A/B)', sectionHubExperiment);
   await run('stop', 'engine stop leaves no browser process', sectionEngineStop, { core: true });

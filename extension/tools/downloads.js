@@ -49,6 +49,19 @@ const FILE_GRACE_MS = 2_000;
 const PROGRESS_WRITE_MS = 250;
 const lastProgressWrite = new Map();
 
+/**
+ * (3.11) A pending download that shows no new bytes for this long is stalled — and one that has
+ * ALL its bytes and still is not complete was never finalised (field report: Edge 157 kept a script
+ * download as name.crdownload with every byte in it, and wait_download said only "timed out").
+ */
+export const STALL_MS = 3_000;
+/** How often a wait asks the browser for a pending download's live record. */
+const LIVE_POLL_MS = 1_000;
+
+/** chrome.downloads DangerType values that hold a file until a person decides. */
+const SCANNING = new Set(['asyncScanning', 'asyncLocalPasswordScanning']);
+const HARMLESS = new Set(['safe', 'accepted']);
+
 const session = () => platform.storage.session;
 
 async function stateOf(tabId) {
@@ -124,7 +137,13 @@ export async function list(tabId) {
     };
   }
   const items = [];
-  for (const item of state.items) items.push(present(item, await factsFor(tabId, item)));
+  for (const item of state.items) {
+    // (3.11) A download that has not completed is described from the browser's LIVE record:
+    // its state, why it waits (paused, dangerous, never finalised) and what gets past it.
+    const pending = item.state === 'in_progress';
+    const merged = pending ? withLive(item, await liveStatus(item)) : item;
+    items.push(present(merged, pending ? null : await factsFor(tabId, item), pending ? { explain: true } : {}));
+  }
   const unattributed = (await session().get(UNATTRIBUTED))[UNATTRIBUTED] ?? [];
   return {
     watching: true,
@@ -151,16 +170,61 @@ export async function list(tabId) {
  * without this every assertion would be a race. Matching on a filename or URL
  * substring rather than an index, because a flow knows what it asked for and
  * does not know what else the page may fetch.
+ *
+ * (3.11) A download that does not complete is EXPLAINED, never just timed out: the browser's
+ * live record (state, paused, canResume, danger, error, bytes, file name; on Engine 2 what
+ * Browser.downloadProgress said) and a hint per cause. `recoverPartial` (opt-in) hands a download
+ * whose bytes all arrived but that the browser never finalised to the daemon, which copies the
+ * partial file (.crdownload) to its final name (or `savePath`); `removePartial` also deletes the
+ * partial after a verified copy. Nothing is deleted without that flag.
  */
-export async function waitFor(tabId, { contains = null, timeoutMs = 30_000 } = {}) {
+export async function waitFor(tabId, { contains = null, timeoutMs = 30_000, recoverPartial = false, removePartial = false, savePath = null } = {}) {
   const budget = Math.max(100, Number(timeoutMs) || 30_000);
   const deadline = Date.now() + budget;
   let lastSeen = 0;
+  let lastLive = 0;
+  let state = null;
   const matches = (d) => !contains ||
     String(d.filename ?? '').includes(contains) || String(d.url ?? '').includes(contains);
+  const live = new Map(); // id → the item merged with the browser's live record
+  const pendingOf = async () => {
+    const own = state.items.filter((d) => d.state === 'in_progress' && matches(d));
+    const unattributed = (await session().get(UNATTRIBUTED))[UNATTRIBUTED] ?? [];
+    const aside = unattributed
+      .filter((d) => d.state === 'in_progress' && matches(d) && (d.startedAt ?? Date.now()) >= (state.since ?? 0) - 1000)
+      .map((d) => ({ ...d, aside: true }));
+    return [...own, ...aside];
+  };
+  const refresh = async () => {
+    lastLive = Date.now();
+    for (const item of await pendingOf()) {
+      const status = await liveStatus(item);
+      const merged = withLive(item, status);
+      live.set(item.id, merged);
+      // The browser finished (or failed) it but the event never reached this list (a restarted
+      // worker, a dropped write): its live record is the truth, so the list catches up.
+      if (status && status.state !== 'in_progress' && item.tabId != null && !item.aside) {
+        await ingest({ ...item, ...status, id: item.id, tabId: item.tabId, endedAt: Date.now() });
+      }
+    }
+  };
+  const recovery = (d, waitedMs) => ({
+    ...present(d, null, { explain: true }),
+    waitedMs,
+    // The daemon runs on the browser's machine for both engines and does the file work
+    // (daemon/router.js finishFiles → daemon/partial.js); this asks it to.
+    recover: {
+      target: d.path ?? null,
+      expectedBytes: d.totalBytes || d.receivedBytes || 0,
+      startedAt: d.startedAt ?? null,
+      removePartial: removePartial === true,
+      ...(savePath ? { savePath: String(savePath) } : {}),
+    },
+    recoverNote: 'The browser never finalised this download although every byte arrived; the daemon copies its partial file to the final name (recovery says what it did).',
+  });
 
   while (Date.now() < deadline) {
-    const state = await stateOf(tabId);
+    state = await stateOf(tabId);
     if (!state) {
       throw new Error(
         'Downloads are not being watched on this tab. Call action:"watch_downloads" BEFORE the click that starts it — ' +
@@ -220,14 +284,162 @@ export async function waitFor(tabId, { contains = null, timeoutMs = 30_000 } = {
       throw err;
     }
 
+    if (Date.now() - lastLive >= LIVE_POLL_MS) {
+      await refresh();
+      // Asked for: a download whose bytes are all there but that the browser has not finalised for
+      // STALL_MS is handed to the daemon now rather than at the end of the wait.
+      if (recoverPartial === true) {
+        const stuck = [...live.values()].find((d) => explainDownload(d).cause === 'unfinalised');
+        if (stuck) return recovery(stuck, budget - (deadline - Date.now()));
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
-  throw new Error(
-    contains
-      ? `No completed download matching "${contains}" within ${budget}ms. ${lastSeen} download(s) were seen on this tab.`
-      : `No download completed within ${budget}ms. ${lastSeen} download(s) were seen on this tab.`,
-  );
+  // Timed out. Say what the browser says about every download still pending — and what gets past it.
+  if (state) await refresh().catch(() => {});
+  const pending = state ? (await pendingOf()).map((d) => live.get(d.id) ?? d) : [];
+  if (recoverPartial === true) {
+    const whole = pending.find((d) => ['unfinalised', 'finishing'].includes(explainDownload(d).cause));
+    if (whole) return recovery(whole, budget);
+  }
+  const what = contains ? `No completed download matching "${contains}"` : 'No download completed';
+  const err = new Error(`${what} within ${budget}ms. ${timeoutStory(pending, lastSeen, { recoverPartial })}`);
+  if (pending.length) err.downloads = pending.slice(0, 5).map((d) => present(d, null, { explain: true }));
+  throw err;
+}
+
+/** (3.11) The browser's live record of a pending download, or null when the platform has none. */
+async function liveStatus(item) {
+  if (typeof platform.downloads.status !== 'function') return null;
+  return platform.downloads.status(item).catch(() => null);
+}
+
+/**
+ * Bytes over time, per download, across waits and lists in this worker/daemon: a stall is "no new
+ * bytes since …", which one look cannot tell.
+ */
+const byteHistory = new Map();
+
+/** The stored item with the live record over it, and `noBytesForMs`. Pure apart from byteHistory. */
+function withLive(item, status, now = Date.now()) {
+  const merged = status ? { ...item, ...status, id: item.id, tabId: item.tabId, attribution: item.attribution } : { ...item };
+  const bytes = Number(merged.receivedBytes) || 0;
+  const seen = byteHistory.get(item.id);
+  if (!seen || seen.bytes !== bytes) {
+    const at = !seen && bytes === (Number(item.receivedBytes) || 0) ? (item.bytesAt ?? item.startedAt ?? now) : now;
+    byteHistory.set(item.id, { bytes, at: Math.min(at, now) });
+    if (byteHistory.size > 200) byteHistory.delete(byteHistory.keys().next().value);
+  }
+  // Engine 2: the last Browser.downloadProgress event already reported these bytes — they have not
+  // changed since at least then.
+  let since = byteHistory.get(item.id).at;
+  const progressAt = Number(merged.progress?.at) || 0;
+  if (progressAt && Number(merged.progress.receivedBytes) === bytes) since = Math.min(since, progressAt);
+  merged.noBytesForMs = Math.max(0, now - since);
+  return merged;
+}
+
+/**
+ * (3.11) Why a download is not complete, and what gets past it. Pure: `d` is a download record
+ * with the browser's live fields (state, paused, canResume, danger, error, receivedBytes,
+ * totalBytes, path, url, noBytesForMs). → { cause, hint } — cause is one of failed, dangerous,
+ * scanning, paused, no_target, unfinalised, finishing, stalled, receiving; null for a complete one.
+ */
+export function explainDownload(d = {}) {
+  if (!d || d.state === 'complete') return { cause: null, hint: '' };
+  const received = Number(d.receivedBytes) || 0;
+  const total = Number(d.totalBytes) || 0;
+  const quiet = Number(d.noBytesForMs) || 0;
+  const secs = Math.round(quiet / 1000);
+  if (d.state === 'interrupted' || d.state === 'canceled') {
+    return {
+      cause: 'failed',
+      hint: `${d.error ? `${d.error}: ${downloadErrorHelp(d.error, d.path)}` : 'It ended without a reason.'}${d.canResume ? ' The browser can resume it from its downloads list.' : ''}`.trim(),
+    };
+  }
+  const danger = d.danger == null ? null : String(d.danger);
+  if (danger && SCANNING.has(danger)) {
+    return { cause: 'scanning', hint: `A security scan of the file is still running (danger:"${danger}"); the browser releases or blocks it when the scan ends. If it never ends, a person decides in the browser's downloads list.` };
+  }
+  if (danger && !HARMLESS.has(danger)) {
+    return {
+      cause: 'dangerous',
+      hint: `The browser flagged the file as dangerous (danger:"${danger}") and holds it until a person chooses Keep in its downloads list (edge://downloads or chrome://downloads). G9BrowserAgent cannot accept it for them and does not copy it out.`,
+    };
+  }
+  if (d.paused) {
+    return {
+      cause: 'paused',
+      hint: d.canResume
+        ? 'It is paused (canResume:true): a person resumes it in the browser\'s downloads list, or the page that paused it does.'
+        : 'It is paused and the browser cannot resume it: start the download again.',
+    };
+  }
+  if (!d.path && !d.filename) {
+    return {
+      cause: 'no_target',
+      hint: 'The browser has not chosen where to save it yet: it is most likely showing a Save As dialog ("Ask where to save each file") or asking whether this site may download several files automatically. A person must answer it.',
+    };
+  }
+  if (total > 0 && received >= total) {
+    return quiet >= STALL_MS
+      ? {
+          cause: 'unfinalised',
+          hint: `All ${received} bytes arrived ${secs} s ago but the browser never finalised the file: it is still a partial (.crdownload) — the browser waits for something only a person answers (a prompt to allow this site's automatic downloads, a security check) or another extension holds it. Pass recoverPartial:true to copy the partial to its final name (removePartial:true also deletes the partial).`,
+        }
+      : { cause: 'finishing', hint: `All ${received} bytes arrived; the browser is finalising the file.` };
+  }
+  if (quiet >= STALL_MS) {
+    return { cause: 'stalled', hint: `No new bytes for ${secs} s (${received}${total ? ` of ${total}` : ''} bytes): the server or the page stopped sending.` };
+  }
+  return { cause: 'receiving', hint: `Still receiving: ${received}${total ? ` of ${total}` : ''} bytes.` };
+}
+
+/** (3.11) A short URL for a message: a data: URL is named, not repeated. */
+export function shortUrl(url, max = 140) {
+  const u = String(url ?? '');
+  if (/^data:/i.test(u) && u.length > 60) return `${u.slice(0, Math.max(5, u.indexOf(',') + 1))}… (${u.length} chars)`;
+  return u.length > max ? `${u.slice(0, max)}…` : u;
+}
+
+/**
+ * (3.11) The must-know rule, in the result text itself (agents do not read guides reliably):
+ * a page's bytes can be saved WITHOUT the browser's download pipeline.
+ */
+export function saveHint(d = null) {
+  const name = String(d?.filename ?? '').split(/[\\/]/).pop().replace(/\.crdownload$/i, '') || 'file.bin';
+  const url = String(d?.url ?? '');
+  const src = /^(blob|https?):/i.test(url) && url.length <= 300
+    ? `url:"${url}"${/^blob:/i.test(url) ? ' (works while the page has not revoked it)' : ''} or ref:/selector: of the element that shows it`
+    : 'ref:/selector: of the element that shows it (img, canvas, video, a) or url:"<its blob:/data:/https URL>"';
+  return `To save the bytes without the download pipeline: browser_network action:"fetch" ${src} savePath:"${name}" — on this tab; it returns path, size and sha256.`;
+}
+
+function timeoutStory(pending, seen, { recoverPartial = false } = {}) {
+  if (!pending.length) {
+    return `${seen} download(s) were seen on this tab${seen ? ', none pending that matches' : ''}.` +
+      (seen ? '' : ' If the page started it from script, the browser may be asking the person to allow automatic downloads from this site, or the click did not start one.') +
+      ` ${saveHint(null)}`;
+  }
+  const lines = pending.slice(0, 3).map((d) => {
+    const why = explainDownload(d);
+    const facts = [
+      d.state,
+      `${Number(d.receivedBytes) || 0}${d.totalBytes ? ` of ${d.totalBytes}` : ''} bytes`,
+      ...(d.paused != null ? [`paused:${!!d.paused}`] : []),
+      ...(d.canResume ? ['canResume:true'] : []),
+      ...(d.danger ? [`danger:"${d.danger}"`] : []),
+      ...(d.error ? [`error:"${d.error}"`] : []),
+      ...(d.progress?.state ? [`Browser.downloadProgress state:"${d.progress.state}"`] : []),
+      ...(d.noBytesForMs >= 1000 ? [`no new bytes for ${Math.round(d.noBytesForMs / 1000)} s`] : []),
+    ].join(', ');
+    return `"${d.filename ?? shortUrl(d.url)}"${d.path ? ` (${d.path})` : ''}${d.aside ? ' [not tied to this tab]' : ''}: ${facts} — ${why.cause}: ${why.hint}`;
+  });
+  const stuck = pending.find((d) => explainDownload(d).cause === 'unfinalised');
+  const recoverNote = recoverPartial && !stuck ? ' recoverPartial applies only to a download whose bytes all arrived and that nothing holds (a danger check, a pause, a prompt); none here qualifies.' : '';
+  return `${seen} download(s) were seen on this tab; ${pending.length} still pending: ${lines.join(' | ')}${pending.length > 3 ? ` | … ${pending.length - 3} more` : ''}.${recoverNote} ${saveHint(stuck ?? pending[0])}`;
 }
 
 /**
@@ -274,10 +486,11 @@ export async function ingest(evt) {
       const index = state.items.findIndex((d) => d.id === evt.id);
       if (index >= 0) {
         // Keep facts already gathered; the event is newer about everything else.
-        state.items[index] = { ...state.items[index], ...evt };
+        const prev = state.items[index];
+        state.items[index] = { ...prev, ...evt, bytesAt: evt.receivedBytes !== prev.receivedBytes ? Date.now() : prev.bytesAt ?? Date.now() };
       } else {
         if (state.items.length >= MAX_TRACKED) return;
-        state.items.push({ ...evt });
+        state.items.push({ ...evt, bytesAt: Date.now() });
       }
       await session().set({ [KEY(evt.tabId)]: state });
       return;
@@ -356,7 +569,7 @@ async function factsFor(tabId, item) {
   return file;
 }
 
-function present(item, file) {
+function present(item, file, { explain = false } = {}) {
   // A file that was looked for and not found has no size to speak of — zero
   // bytes would read as "empty", which is a different defect.
   const missing = !!file?.verified && file.exists === false;
@@ -387,5 +600,19 @@ function present(item, file) {
       : {}),
     durationMs: item.endedAt && item.startedAt ? item.endedAt - item.startedAt : null,
     ...(file ? { file } : {}),
+    // (3.11) Not complete: the browser's reason fields and what gets past them.
+    ...(item.state !== 'complete' && item.paused != null ? { paused: !!item.paused } : {}),
+    ...(item.state !== 'complete' && item.canResume ? { canResume: true } : {}),
+    ...(item.state !== 'complete' && item.danger ? { danger: item.danger } : {}),
+    ...(item.state !== 'complete' && item.progress ? { progress: item.progress } : {}),
+    ...(item.state !== 'complete' && item.noBytesForMs != null ? { noBytesForMs: item.noBytesForMs } : {}),
+    ...(explain && item.state !== 'complete' ? stuckFields(item) : {}),
   };
+}
+
+function stuckFields(item) {
+  const why = explainDownload(item);
+  if (!why.cause) return {};
+  const blocked = !['receiving', 'finishing'].includes(why.cause);
+  return { stuck: { cause: why.cause, hint: why.hint }, ...(blocked ? { saveHint: saveHint(item) } : {}) };
 }

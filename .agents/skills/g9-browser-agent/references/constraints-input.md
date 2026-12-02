@@ -162,3 +162,15 @@ the v1 forwarder). Token counts depend on the schemas, model and client; no benc
 `network fetch`, screenshot `savePath`, `tabs keep_awake` and `recording batch` are all arguments or
 actions of existing tools. Results are compact by default (`mcp/mcp.js`: JSON without indentation, a
 `tree`/`text` as a plain-text block of its own).
+
+**(3.11) What `tools/list` sends is generated and compact; `TOOLS` stays the full source.** A field report measured
+the fifteen definitions at ~14,100 tokens in every session of every agent with the server configured, browser or not.
+`mcp/tools.js wireTools()` sends a brief per tool (`BRIEFS`: ≤ 460 characters, still its pitfall and guide) and a
+short phrase per argument (a `BRIEFS` entry, else `autoBrief`: the first clause of the full text; nothing for
+`tabId`, `session`, `x`, `y`…; no descriptions nested in items). The rare arguments in `ADVANCED` are not advertised
+but still ACCEPTED (`unknownArguments` reads `TOOLS`); the brief says `+N rarer arguments: guide:"tool:<name>"`, and
+that reference prints every word of `TOOLS`. Measured on 3.11.0: ~5,800 tokens; `guides.test.mjs` pins ≤ 6,000 and
+checks that every advertised argument is real with the same enum and default, every hidden one is accepted and in
+the reference, every `BRIEFS` key is real. **Adding an argument:** the full text goes in `TOOLS`; a `BRIEFS` entry
+when its first clause does not stand alone, or `ADVANCED` when it is a tuning knob; name it in the guide for that
+work; and a line in `daemon/skew.js ARGUMENTS_SINCE` (`working.md`).

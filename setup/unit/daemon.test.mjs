@@ -3597,6 +3597,80 @@ test('3.4 files: fetch → sha256 and savePath written on this machine; a bounde
   assert.equal(dl.file.source, 'disk (daemon)');
 });
 
+test('(3.11) wait_download recoverPartial: the daemon copies a never-finalised .crdownload to its final name; removePartial deletes it', async () => {
+  // Field report (Edge 157): every byte in name.crdownload, never finalised. The engine asks (`recover`);
+  // the daemon, on the browser's machine, does the file work and says what it did.
+  const home = fs.mkdtempSync(path.join(TMP, 'partial-'));
+  const dir = path.join(home, 'Downloads');
+  fs.mkdirSync(dir, { recursive: true });
+  const bytes = Buffer.from('PNG?'.repeat(100));
+  const reg = new Registry();
+  const router = new Router({
+    registry: reg, engines: stubEngines(), settings: { get: () => ({ ...DEFAULTS }) }, version: '3.11.0',
+    info: () => ({ pid: 1, port: 18001, home, startedAt: Date.now() }), timeoutMs: 2_000,
+  });
+  const a = agent(reg, 'a');
+  fakeExtension(reg, router, (msg) => {
+    if (msg.tool === 'browser_tabs') return { tabs: [{ tabId: 52 }] };
+    if (msg.tool === 'browser_network' && msg.args.action === 'wait_download') {
+      const target = path.join(dir, `${msg.args.contains}.png`);
+      return {
+        id: '7', filename: path.basename(target), path: target, state: 'in_progress', receivedBytes: bytes.length, totalBytes: bytes.length,
+        stuck: { cause: 'unfinalised', hint: '…' },
+        recover: { target, expectedBytes: bytes.length, startedAt: Date.now() - 5_000, removePartial: msg.args.removePartial === true, ...(msg.args.savePath ? { savePath: msg.args.savePath } : {}) },
+        recoverNote: 'copied',
+      };
+    }
+    return {};
+  });
+  const { tabs } = await router.call(a, 'browser_tabs', { action: 'list' });
+  const h = tabs[0].tabId;
+  const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+
+  // 1. "<name>.png.crdownload": copied to name.png, the partial kept (no flag).
+  fs.writeFileSync(path.join(dir, 'one.png.crdownload'), bytes);
+  const one = await router.call(a, 'browser_network', { action: 'wait_download', contains: 'one', recoverPartial: true, tabId: h });
+  assert.equal(one.recover, undefined, 'the request is consumed by the daemon');
+  assert.equal(one.recovery.recovered, true);
+  assert.equal(one.recovery.path, path.join(dir, 'one.png'));
+  assert.equal(one.recovery.sha256, sha);
+  assert.equal(one.recovery.partialRemoved, false);
+  assert.ok(fs.existsSync(path.join(dir, 'one.png.crdownload')), 'never deleted without removePartial');
+  assert.equal(fs.readFileSync(path.join(dir, 'one.png')).toString(), bytes.toString());
+
+  // 2. "Unconfirmed <n>.crdownload" + removePartial: found by its exact size, deleted after a verified copy.
+  fs.writeFileSync(path.join(dir, 'Unconfirmed 4711.crdownload'), bytes);
+  fs.writeFileSync(path.join(dir, 'other.zip.crdownload'), Buffer.alloc(10));
+  const two = await router.call(a, 'browser_network', { action: 'wait_download', contains: 'two', recoverPartial: true, removePartial: true, tabId: h });
+  assert.equal(two.recovery.recovered, true);
+  assert.equal(two.recovery.from, path.join(dir, 'Unconfirmed 4711.crdownload'));
+  assert.equal(two.recovery.partialRemoved, true);
+  assert.equal(fs.existsSync(path.join(dir, 'Unconfirmed 4711.crdownload')), false);
+  assert.ok(fs.existsSync(path.join(dir, 'other.zip.crdownload')), 'a partial of another size is never touched');
+
+  // 3. A file the user already has at the target is not overwritten; savePath (relative) lands under files/.
+  fs.writeFileSync(path.join(dir, 'three.png'), 'the user\'s own file');
+  fs.writeFileSync(path.join(dir, 'three.png.crdownload'), bytes);
+  const three = await router.call(a, 'browser_network', { action: 'wait_download', contains: 'three', recoverPartial: true, tabId: h });
+  assert.equal(three.recovery.path, path.join(dir, 'three (2).png'));
+  assert.match(three.recovery.renamedBecause, /already exists/);
+  assert.equal(fs.readFileSync(path.join(dir, 'three.png'), 'utf8'), 'the user\'s own file');
+  fs.writeFileSync(path.join(dir, 'four.png.crdownload'), bytes);
+  const four = await router.call(a, 'browser_network', { action: 'wait_download', contains: 'four', recoverPartial: true, savePath: 'kept/four.png', tabId: h });
+  assert.equal(four.recovery.path, path.join(home, 'files', 'kept', 'four.png'));
+  const readable = await router.call(a, 'browser_network', { action: 'read_file', path: four.recovery.path, tabId: h });
+  assert.equal(readable.sha256, sha, 'read_file may return a recovered file');
+
+  // 4. Two partials of the right size and no name match: refused, both named — never a guess.
+  fs.writeFileSync(path.join(dir, 'Unconfirmed 1.crdownload'), bytes);
+  fs.writeFileSync(path.join(dir, 'Unconfirmed 2.crdownload'), bytes);
+  const five = await router.call(a, 'browser_network', { action: 'wait_download', contains: 'five', recoverPartial: true, tabId: h });
+  assert.equal(five.recovery.recovered, false);
+  assert.match(five.recovery.reason, /2 partial files .* does not guess/);
+  assert.deepEqual(five.recovery.candidates.sort(), ['Unconfirmed 1.crdownload', 'Unconfirmed 2.crdownload']);
+  assert.equal(five.state, 'in_progress');
+});
+
 test('3.4 (EXT-04) a reply that arrives after the grace is ignored; the relay-timeout text no longer blames a dialog', async () => {
   // The router's timers are unref'd: keep the process alive while they run.
   const keepAlive = setInterval(() => {}, 1_000);
@@ -3655,6 +3729,215 @@ test('3.4 compact results: no indentation, a tree as plain text, and resultFromC
   assert.ok(saved > 0, `compact is smaller (${saved} characters saved here)`);
   assert.equal(normalizeToolResult({ a: 1, text: 'short' }).content.length, 1, 'a short text stays inside the JSON');
   assert.equal(resultFromContent([{ type: 'text', text: 'plain' }]), 'plain');
+});
+
+// ------------------------------------------------------------------ 3.11: capture health, extension pages, version skew
+
+test('3.11 capture health: stuck captures counted per engine — 2 distinct tabs or a failed self-check make it unhealthy; a success clears', async () => {
+  const { CaptureHealth, classifyCaptureError, UNHEALTHY_TABS, FAILURE_WINDOW_MS } = await import('../../daemon/capture-health.js');
+  let now = 1_000_000;
+  const h = new CaptureHealth({ now: () => now });
+  assert.equal(UNHEALTHY_TABS, 2);
+  assert.equal(classifyCaptureError(Object.assign(new Error('x'), { errorCode: 'capture_stuck' })), 'stuck');
+  assert.equal(classifyCaptureError(new Error('[delivery: x] [code: capture_stuck] no frame')), 'stuck');
+  assert.equal(classifyCaptureError(new Error('The page is HIDDEN (document.visibilityState="hidden")')), null, 'a hidden page is never counted');
+  assert.equal(h.state('launched-1'), null);
+  let r = h.failure('launched-1', { tabId: 5, error: 'no frame' });
+  assert.deepEqual(r, { unhealthy: false, becameUnhealthy: false, distinctTabs: 1 });
+  r = h.failure('launched-1', { tabId: 5, error: 'no frame again' });
+  assert.equal(r.unhealthy, false, 'the same tab twice is still one tab');
+  assert.equal(h.state('launched-1').capture, 'suspect');
+  now += 1000;
+  r = h.failure('launched-1', { tabId: 6, error: 'no frame on 6' });
+  assert.equal(r.becameUnhealthy, true);
+  const s = h.state('launched-1');
+  assert.equal(s.capture, 'unhealthy');
+  assert.equal(s.since, new Date(now).toISOString());
+  assert.equal(s.failures, 3);
+  assert.equal(s.tabs, 2);
+  assert.equal(s.lastError, 'no frame on 6');
+  assert.equal(h.state('engine-1'), null, 'another engine is not affected');
+  assert.equal(h.success('launched-1'), true, 'a success says it was unhealthy');
+  assert.equal(h.state('launched-1'), null, 'and forgets everything');
+  // A failed self-check alone is enough; a passing one clears.
+  h.failure('launched-2', { tabId: 9 });
+  assert.equal(h.probe('launched-2', { ok: false, ms: 6000, error: 'did not return' }), true);
+  assert.equal(h.state('launched-2').capture, 'unhealthy');
+  assert.equal(h.state('launched-2').probe.ok, false);
+  assert.equal(h.probe('launched-2', { ok: true, ms: 900 }), false);
+  assert.equal(h.isUnhealthy('launched-2'), false);
+  // Old failures stop counting towards the distinct tabs.
+  h.failure('launched-3', { tabId: 1 });
+  now += FAILURE_WINDOW_MS + 1;
+  assert.equal(h.failure('launched-3', { tabId: 2 }).unhealthy, false, 'a failure older than the window does not count');
+});
+
+test('3.11 capture health through the router: launched self-check, capture_broken in seconds, status and engine list, cleared by a success', async () => {
+  const reg = new Registry();
+  let mode = 'stuck';
+  let probeAnswer = { ok: true, ms: 5 };
+  let runs = 0;
+  let probes = 0;
+  const engines = {
+    ...stubEngines(),
+    available: () => true,
+    list: () => [{ engineId: 'launched-1', kind: 'launched', profile: 'automation', headless: true, tabs: [5, 6] }],
+    runTool: async (tool) => {
+      runs += 1;
+      if (tool === 'browser_status') return {};
+      if (mode === 'stuck') {
+        throw Object.assign(new Error('[code: capture_stuck] The screenshot did not arrive in either attempt (45 s, then 45 s). requestAnimationFrame ran at about 43 frames per second'), { errorCode: 'capture_stuck' });
+      }
+      return { format: 'jpeg', area: 'viewport', dataBase64: 'AAAA' };
+    },
+    probeCapture: async () => { probes += 1; return probeAnswer; },
+  };
+  reg.addLaunchedEngine({ engineId: 'launched-1', kind: 'launched' });
+  reg.bindHandle(5, 'launched-1');
+  reg.bindHandle(6, 'launched-1');
+  const router = new Router({ registry: reg, engines, settings: { get: () => ({ ...DEFAULTS }) }, version: '2.0.0', info: () => ({ pid: 1, port: 18001, home: TMP, startedAt: Date.now() }), timeoutMs: 2_000 });
+  const a = agent(reg, 'a');
+  // 1. A stuck capture whose self-check passes: this tab's problem, nothing kept.
+  let err = await router.call(a, 'browser_screenshot', { tabId: 5 }).catch((e) => e);
+  assert.match(err.message, /was captured in 5 ms, so the engine still captures: this tab is the problem/);
+  assert.equal(router.engineRows().find((e) => e.engineId === 'launched-1').capture, undefined);
+  // 2. The self-check fails too: the engine is unhealthy at once, and the error says what to do.
+  probeAnswer = { ok: false, ms: 6000, error: 'did not return after 6s', browserAnswers: true };
+  err = await router.call(a, 'browser_screenshot', { tabId: 5 }).catch((e) => e);
+  assert.equal(err.errorCode, 'capture_broken');
+  assert.match(err.message, /^\[code: capture_broken\] The capture of launched-1 is broken for every tab since \d{4}-/);
+  assert.match(err.message, /Retrying will not help/);
+  assert.match(err.message, /browser_engine action:"launch" profileFrom:"automation"/);
+  assert.match(err.message, /do not stop it yourself/);
+  assert.match(err.message, /This call: The screenshot did not arrive/);
+  const row = router.engineRows().find((e) => e.engineId === 'launched-1');
+  assert.equal(row.capture, 'unhealthy');
+  assert.equal(row.captureHealth.failures, 1, 'the passing self-check of step 1 had cleared the first one');
+  assert.equal(row.captureHealth.probe.ok, false);
+  const listed = await router.call(a, 'browser_engine', { action: 'list' });
+  assert.equal(listed.engines[0].capture, 'unhealthy', 'browser_engine list shows it');
+  const st = await router.call(a, 'browser_status', { tabId: 5 });
+  assert.equal(st.captureUnhealthy[0].engineId, 'launched-1');
+  assert.match(st.hint, /Screenshots in launched-1 are broken for every tab since/);
+  // 3. While unhealthy, a screenshot on ANOTHER tab is answered by the self-check, without the 2 × 45 s.
+  const before = runs;
+  err = await router.call(a, 'browser_screenshot', { tabId: 6 }).catch((e) => e);
+  assert.equal(err.errorCode, 'capture_broken');
+  assert.equal(runs, before, 'the tab was not tried again');
+  // 4. The self-check passes again: the screenshot runs and the mark is gone.
+  probeAnswer = { ok: true, ms: 800 };
+  mode = 'ok';
+  const shot = await router.call(a, 'browser_screenshot', { tabId: 6 });
+  assert.equal(shot.dataBase64, 'AAAA');
+  assert.equal(router.engineRows()[0].capture, undefined);
+  assert.ok(probes >= 4);
+});
+
+test('3.11 capture health on Engine 1: two distinct tabs, no self-check; a hidden page is never counted', async () => {
+  const reg = new Registry();
+  const router = makeRouter(reg);
+  const a = agent(reg, 'a');
+  let hidden = false;
+  const { client: ext } = fakeExtension(reg, router, (msg) => {
+    if (msg.tool === 'browser_tabs') return { tabs: [{ tabId: 71 }, { tabId: 72 }] };
+    if (hidden) throw new Error('The screenshot did not arrive in either attempt. The page is HIDDEN (document.visibilityState="hidden").');
+    throw new Error('[code: capture_stuck] The screenshot did not arrive in either attempt (45 s, then 45 s).');
+  });
+  const { tabs } = await router.call(a, 'browser_tabs', { action: 'list' });
+  const [h1, h2] = tabs.map((t) => t.tabId);
+  let err = await router.call(a, 'browser_screenshot', { tabId: h1 }).catch((e) => e);
+  assert.match(err.message, /first such failure on engine-1 \(no self-check|first such failure on engine-1;/);
+  assert.equal(router.engineRows().find((e) => e.engineId === ext.id).capture, 'suspect');
+  hidden = true;
+  await router.call(a, 'browser_screenshot', { tabId: h2 }).catch(() => {});
+  assert.equal(router.engineRows().find((e) => e.engineId === ext.id).capture, 'suspect', 'a hidden page does not count');
+  hidden = false;
+  err = await router.call(a, 'browser_screenshot', { tabId: h2 }).catch((e) => e);
+  assert.equal(err.errorCode, 'capture_broken');
+  assert.match(err.message, /Ask the person to restart that browser/);
+});
+
+test('3.11 settings.controlExtensions: validated by name, cleaned, sent with relayed calls only when set', async () => {
+  const { controlExtensionsOf } = await import('../../daemon/settings.js');
+  const id = 'abcdefghijklmnopabcdefghijklmnop';
+  assert.deepEqual(DEFAULTS.controlExtensions, []);
+  assert.deepEqual(validateSettings({ ...DEFAULTS, controlExtensions: [id, '*'] }), []);
+  assert.ok(validateSettings({ ...DEFAULTS, controlExtensions: 'x' }).some((p) => /^controlExtensions must be a list/.test(p)));
+  assert.ok(validateSettings({ ...DEFAULTS, controlExtensions: ['veepn', 42] }).some((p) => /^controlExtensions holds "veepn", 42 are not extension ids/.test(p)));
+  assert.deepEqual(controlExtensionsOf({ controlExtensions: [` ${id.toUpperCase()} `, id, 'bad'] }), [id]);
+  assert.deepEqual(controlExtensionsOf({}), []);
+  // A bad value in the file is reset to the default, by name.
+  const file = path.join(TMP, 'settings-ctrl.json');
+  fs.writeFileSync(file, JSON.stringify({ controlExtensions: ['nope'] }));
+  const s = new Settings(file);
+  assert.deepEqual(s.get().controlExtensions, []);
+  assert.ok(s.loadProblems.some((p) => /controlExtensions/.test(p)));
+  // The relay carries the list.
+  for (const [list, expect] of [[[id], [id]], [[], undefined]]) {
+    const reg = new Registry();
+    const router = new Router({ registry: reg, engines: stubEngines(), settings: { get: () => ({ ...DEFAULTS, controlExtensions: list }) }, version: '2.0.0', info: () => ({}), timeoutMs: 2_000 });
+    const a = agent(reg, 'a');
+    const { sent } = fakeExtension(reg, router, (msg) => (msg.tool === 'browser_tabs' ? { tabs: [{ tabId: 3 }] } : { ok: true }));
+    const { tabs } = await router.call(a, 'browser_tabs', { action: 'list' });
+    await router.call(a, 'browser_snapshot', { tabId: tabs[0].tabId });
+    assert.deepEqual(sent.filter((m) => m.type === 'call').at(-1).caller.controlExtensions, expect);
+  }
+});
+
+test('3.11 tools/tabs.js: another extension\'s page is drivable only when listed (or "*"), never chrome://', async () => {
+  const tabs = await import('../../extension/tools/tabs.js');
+  const id = 'abcdefghijklmnopabcdefghijklmnop';
+  const url = `chrome-extension://${id}/src/popup/popup.html`;
+  tabs.setControlExtensions([]);
+  assert.equal(tabs.isAttachable(url), false, 'default: refused');
+  assert.equal(tabs.extensionIdOf(url), id);
+  tabs.setControlExtensions([id]);
+  assert.equal(tabs.isAttachable(url), true);
+  assert.equal(tabs.isAttachable(`chrome-extension://${'b'.repeat(32)}/x.html`), false, 'another id is still refused');
+  assert.equal(tabs.isAttachable('chrome://settings'), false, 'chrome:// pages stay refused');
+  tabs.setControlExtensions(['*']);
+  assert.equal(tabs.isAttachable(`chrome-extension://${'b'.repeat(32)}/x.html`), true);
+  tabs.setControlExtensions(['not an id']);
+  assert.deepEqual(tabs.getControlExtensions(), [], 'junk is dropped');
+  tabs.setControlExtensions([]);
+});
+
+test('3.11 version skew: every error of a relayed call names it (and the likely new argument); the first success carries a notice', async () => {
+  const { compareVersions, newerArguments, skewOf } = await import('../../daemon/skew.js');
+  assert.ok(compareVersions('3.9.6', '3.10.0') < 0);
+  assert.ok(compareVersions('3.10.0', '3.9.6') > 0);
+  assert.equal(compareVersions('3.10.0', '3.10.0'), 0);
+  assert.equal(skewOf('3.10.0', '3.10.0'), null);
+  assert.equal(skewOf(null, '3.10.0'), null);
+  assert.deepEqual(newerArguments('browser_navigate', { action: 'wait', response: '/api' }, '3.9.6'), [{ key: 'response', since: '3.10.0' }]);
+  assert.deepEqual(newerArguments('browser_console', { action: 'inject', name: 'x' }, '3.9.6').map((n) => n.key), ['action:"inject"', 'name']);
+  assert.deepEqual(newerArguments('browser_navigate', { action: 'wait', response: '/api' }, '3.10.0'), []);
+  const reg = new Registry();
+  const router = new Router({ registry: reg, engines: stubEngines(), settings: { get: () => ({ ...DEFAULTS }) }, version: '3.10.0', info: () => ({}), timeoutMs: 2_000 });
+  const a = agent(reg, 'a');
+  const { client: ext } = fakeExtension(reg, router, (msg) => {
+    if (msg.tool === 'browser_tabs') return { tabs: [{ tabId: 8 }] };
+    if (msg.tool === 'browser_navigate') throw new Error('waitFor needs text, selector, predicate, ref (+ state), or idle:true.');
+    return { tree: '- button "OK"' };
+  });
+  ext.version = '3.9.6';
+  const { tabs } = await router.call(a, 'browser_tabs', { action: 'list' });
+  const h = tabs[0].tabId;
+  const err = await router.call(a, 'browser_navigate', { action: 'wait', response: '/api/save', tabId: h }).catch((e) => e);
+  assert.match(err.message, /^waitFor needs text/, 'the extension\'s own text comes first');
+  assert.match(err.message, /This tab is in the extension v3\.9\.6 while the daemon is v3\.10\.0: the extension ran its own \(older\) tool code\. Reload the extension/);
+  assert.match(err.message, /Likely cause: v3\.9\.6 does not know response \(new in v3\.10\.0\)/);
+  assert.deepEqual(err.versionSkew, { extension: '3.9.6', daemon: '3.10.0' });
+  const first = await router.call(a, 'browser_snapshot', { tabId: h });
+  assert.match(first.notice, /extension v3\.9\.6 while the daemon is v3\.10\.0/);
+  const second = await router.call(a, 'browser_snapshot', { tabId: h });
+  assert.equal(second.notice, undefined, 'once per agent connection and extension version');
+  const b = agent(reg, 'b');
+  assert.match((await router.call(b, 'browser_snapshot', { tabId: h })).notice, /v3\.9\.6/, 'another agent is told too');
+  ext.version = '3.10.0';
+  assert.equal((await router.call(agent(reg, 'c'), 'browser_snapshot', { tabId: h })).notice, undefined, 'no skew, no notice');
+  const err2 = await router.call(a, 'browser_navigate', { action: 'wait', response: '/x', tabId: h }).catch((e) => e);
+  assert.doesNotMatch(err2.message, /This tab is in the extension/);
 });
 
 // ------------------------------------------------------------------ run

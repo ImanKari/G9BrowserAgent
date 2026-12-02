@@ -33,10 +33,26 @@ PREFS="$PROFILE/Preferences"
 if [ -f "$PREFS" ]; then
   sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/; s/"exited_cleanly":false/"exited_cleanly":true/' "$PREFS" 2>/dev/null || true
 fi
+
+# (3.11) Another extension's own page (a VPN extension's popup, to reconnect it after a restart) can be
+# driven by the G9 extension only when Chromium starts with --extensions-on-chrome-urls: without it
+# chrome.debugger refuses "Cannot access a chrome-extension:// URL of different extension" (measured on
+# Chrome for Testing 153, a Chromium build; branded Chrome and Edge refuse even with it). The switch
+# also lets the node's other extensions script chrome:// and extension pages, so it is OPT-IN: added only
+# when the daemon's settings list extensions agents may drive (settings.controlExtensions, non-empty).
+# A changed list takes effect when this browser starts again.
+EXTRA=()
+SETTINGS="${G9_HOME:-/config/g9}/settings.json"
+if [ -f "$SETTINGS" ] && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(Array.isArray(s.controlExtensions) && s.controlExtensions.length ? 0 : 1)' "$SETTINGS" 2>/dev/null; then
+  EXTRA+=(--extensions-on-chrome-urls)
+  echo "[g9] settings.controlExtensions is set: Chromium starts with --extensions-on-chrome-urls"
+fi
+
 exec wrapped-chromium \
   --load-extension=/opt/g9/extension \
   --silent-debugger-extension-api \
   --hide-crash-restore-bubble \
   --no-first-run \
   --no-default-browser-check \
+  "${EXTRA[@]}" \
   ${CHROME_CLI}

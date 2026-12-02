@@ -6,7 +6,7 @@
  */
 
 import { McpServer } from './mcp.js';
-import { TOOLS, INSTRUCTIONS } from './tools.js';
+import { TOOLS, INSTRUCTIONS, wireTools } from './tools.js';
 import { GUIDES, GUIDE_TOPICS, guideIndex, toolReference, readGuide } from './guides.js';
 import { VERSION } from '../lib/version.mjs';
 
@@ -21,7 +21,8 @@ export function createMcpServer(link, { transport = 'stdio' } = {}) {
     if (clientInfo?.name) link.name = String(clientInfo.name).slice(0, 80);
   });
 
-  for (const definition of TOOLS) {
+  // (3.11) tools/list sends the compact definitions (mcp/tools.js wireTools); the reference keeps every word.
+  for (const definition of wireTools()) {
     const { name, ...rest } = definition;
     mcp.tool(name, rest, async (args) => {
       // (3.8) A guide is text this server holds; reading it must work before any browser is connected.

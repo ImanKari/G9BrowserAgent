@@ -75,7 +75,14 @@
   min, handoff 3 min, …; DAEMON_PROTOCOL §3); `deliveryFields`. (3.4) `caller.deadlineAt` on every call
   it sends (a retrying tool budgets from it — screenshots, EXT-04); `abandonCallsOn(handle)` for close;
   `#finishFiles` (fetch, screenshot `savePath`, Engine 1 download paths and hashes; relative paths under
-  `<G9_HOME>/files/`, written atomically); waits to 2 h, evaluate to 4 h.
+  `<G9_HOME>/files/`, written atomically); waits to 2 h, evaluate to 4 h. (3.11) `#finishFiles` also
+  recovers a partial download (`partial.js`); an error of a call relayed to an extension of another
+  version names the skew and the call's arguments newer than it (`skew.js ARGUMENTS_SINCE`), the first
+  success per connection and version carries a `notice`.
+- **`capture-health.js`** (3.11) — per-engine capture health: `unhealthy` after stuck captures on 2
+  tabs within 30 min or a failed self-check (`EngineManager.probeCapture`: a throw-away browser
+  context, headless only, ~1.3 s); while unhealthy a screenshot self-checks first and fails fast with
+  `capture_broken`, naming a fresh engine as the way out; a good capture clears it. No auto-recovery.
 - **`handoff.js`** — cookie conversion (Chrome → CDP shapes; expired skipped), the one-shot storage
   seed script (world `g9`, top frame of that origin only), `NOT_TRANSFERRED` (in-memory state,
   IndexedDB, service workers). The result's `storageCheck` counts what actually holds after load.
@@ -92,7 +99,8 @@
 - **`settings.js`** — `G9_HOME/settings.json`: port, defaultBrowser, headless, humanize, stealth,
   maxParallel (8), evidence caps, idleExitMinutes (60), updateUrl (`https://`, or `http://` only on
   localhost/127.0.0.1/::1; `file://` refused),
-  updateChannel (stable|beta), schedule. Unknown keys kept; bad values refused by name.
+  updateChannel (stable|beta), schedule; (3.11) controlExtensions (`[]`; 32-letter ids or `"*"`,
+  `security.md` §5). Unknown keys kept; bad values refused by name.
 - **`paths.js`, `project.js`, `flows.js`, `extension-update.js`** — the home rule; the project adapter
   (`g9.project.json`, `workspaceDomains` ignored in v2); the FlowSpec library on disk; the desktop's
   extension updater (copy to `extension.new`, swap, `{type:'reload'}` when no relayed call is in

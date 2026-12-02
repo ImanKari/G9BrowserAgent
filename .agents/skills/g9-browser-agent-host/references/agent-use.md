@@ -9,8 +9,8 @@ the habits that make browser work reliable. Every tool and argument: `docs/REFER
 - **Ask before driving a person's own browser** (Engine 1): it holds their sessions. Prefer Engine 2 for anything that does
   not need their sign-in. A project may forbid browser work on some products entirely — read the project's rules first.
 - Start with `browser_status` (who else is working, what you own, whether Stop is pressed), then the guide for the work:
-  `browser_status guide:"<topic>"` — start, perceive, act, console, network, debug, sharing, background, stealth,
-  recording, issues, limits.
+  `browser_status guide:"<topic>"` — start, perceive, act, waiting, console, network, debug, sharing, background,
+  stealth, recording, issues, limits.
 
 ## Perceive, act, verify
 
@@ -19,8 +19,11 @@ the habits that make browser work reliable. Every tool and argument: `docs/REFER
 - **A dispatched action is not a delivered action.** Every result carries `delivery`; anything but `delivered` is unproven:
   check the page before relying on it, and never blindly repeat a state-changing action.
 - A call that timed out may still have run: `browser_status calls:true` before repeating it. Long JavaScript:
-  `browser_console evaluate job:true`; long waits in steps of at most 60 s; a wait that sees no page change ends early as
-  `stalled` — look with a snapshot.
+  `browser_console evaluate job:true`; long waits in steps of at most 60 s.
+- **A wait names every way the step can end, failure included** (guide `waiting`): `anyOf` / `failText` for the error the
+  page may show, `settled` for a reply that streams in (no site selector needed), `navigated` for a click that changes the
+  URL. Prefer the page's own state to a guessed selector; a wait that gives up says what the page shows.
+- Saving an image or file the page made (blob:, canvas): `browser_network action:"fetch"` with its ref, not a download.
 - A hidden or covered tab in the person's browser can drop input: bring it to the front (`focus:true`) before clicking.
 
 ## Sharing the daemon with other agents and the person

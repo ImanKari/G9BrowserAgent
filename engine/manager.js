@@ -26,6 +26,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { chromeCookiesToCdp, seedStorageScript, storageEntries, originOf, NOT_TRANSFERRED } from '../daemon/handoff.js';
 import { fallbackIsReadOnly } from '../daemon/router.js';
+import { controlExtensionsOf } from '../daemon/settings.js';
 import { fileInfo as defaultFileInfo } from '../daemon/evidence.js';
 
 const EXT = new URL('../extension/', import.meta.url);
@@ -163,6 +164,9 @@ export class EngineManager {
       prepareTab: (tabId) => this.#prepareTab(tabId),
       prepareChild: (tabId, child) => this.#prepareChild(tabId, child),
     });
+    // (3.11) Other extensions' pages agents may drive (settings.controlExtensions): also needed outside a
+    // call, when a new target is prepared (#prepareTab attaches the tool layer only to drivable pages).
+    pick(this.optional.tabsTool, 'setControlExtensions')?.(controlExtensionsOf(s));
   }
 
   /** Settings changed (humanize/stealth defaults): push the new defaults into platform-cdp. */
@@ -284,6 +288,20 @@ export class EngineManager {
 
   engineOfTab(tabId) {
     return this.#tabInfo(tabId)?.engineId ?? null;
+  }
+
+  /**
+   * (3.11) The capture self-check for one engine (platform-cdp probeCapture; daemon/capture-health.js).
+   * Headless engines only: the check page is a real (not hidden) page, which on a headed engine would
+   * open a window on somebody's screen. → { ok, ms, error?, browserAnswers, gpu } | { ran:false, why }
+   */
+  async probeCapture(engineId, { timeoutMs = 8_000 } = {}) {
+    const e = this.engines.get(engineId);
+    if (!e || e.closing || e.ready === false) return { ran: false, why: 'the engine is not running (or is starting or stopping)' };
+    if (e.info?.headless === false) return { ran: false, why: 'a headed engine: the check page would open a window on the screen' };
+    const probe = pick(this.cdp, 'probeCapture');
+    if (typeof probe !== 'function') return { ran: false, why: 'this tool runtime has no capture check' };
+    return probe(engineId, { timeoutMs });
   }
 
   isReadOnlyFn() {

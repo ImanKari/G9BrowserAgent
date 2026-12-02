@@ -47,15 +47,15 @@ Rules:
 4. Never approve on your own initiative (browser_recording action:"approve" is the user's call).
 5. When your task is done: browser_tabs action:"finish" — releases your tabs; the last working agent's finish detaches the debugger from the user's browser.
 6. A tool missing or misbehaving? browser_issue action:"feedback" (this version).
-7. Other agents share this daemon: keep each call short. Long JavaScript: browser_console evaluate job:true. Long waits: steps of at most 60 s. A call that timed out may still have run: browser_status calls:true before repeating it.
+7. Other agents share this daemon: keep each call short. Long JavaScript: browser_console evaluate job:true. A wait names every way the step can end, failure included (anyOf, failText); steps of at most 60 s. A call that timed out may still have run: browser_status calls:true before repeating it.
 
-Guides — read the one for your task first: browser_status guide:"<topic>" (or resource g9://guide/<topic>). Topics: start, perceive, act, console, network, debug, sharing, background, stealth, recording, issues, limits. Every argument of a tool: guide:"tool:<name>".`;
+Guides — read the one for your task first: browser_status guide:"<topic>" (or resource g9://guide/<topic>). Topics: start, perceive, act, waiting, console, network, debug, sharing, background, stealth, recording, issues, limits. Every argument of a tool: guide:"tool:<name>".`;
 
 export const TOOLS = [
   {
     name: 'browser_status',
     description:
-      'Orientation — CALL THIS FIRST: your current tab (URL, title, console-error and failed-request counts), the engines, connected agents (who is working) and what each owns, your claims and sessions, whether Stop is pressed. The one tool that still answers under Stop. guide:"<topic>" returns a guide instead (topics: start, perceive, act, console, network, debug, sharing, background, stealth, recording, issues, limits; "tool:<name>" for one tool\'s every argument) — no browser needed.',
+      'Orientation — CALL THIS FIRST: your current tab (URL, title, console-error and failed-request counts), the engines, connected agents (who is working) and what each owns, your claims and sessions, whether Stop is pressed. The one tool that still answers under Stop. guide:"<topic>" returns a guide instead (topics: start, perceive, act, waiting, console, network, debug, sharing, background, stealth, recording, issues, limits; "tool:<name>" for one tool\'s every argument) — no browser needed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -64,7 +64,7 @@ export const TOOLS = [
         waitMs: num('With callId: wait up to this long (max 600000) for the call to end.'),
         calls: bool('Only your recent calls (newest first): tool, action, state, outcome. Use it after your client timed out on a call.', false),
         limit: num('With calls:true — how many (default 20).'),
-        guide: str('Return a guide instead of the status: "index", a topic (start, perceive, act, console, network, debug, sharing, background, stealth, recording, issues, limits) or "tool:<name>" for every action and argument of one tool. Answered without a browser.'),
+        guide: str('Return a guide instead of the status: "index", a topic (start, perceive, act, waiting, console, network, debug, sharing, background, stealth, recording, issues, limits) or "tool:<name>" for every action and argument of one tool. Answered without a browser.'),
       },
     },
     annotations: { readOnlyHint: true },
@@ -246,7 +246,7 @@ export const TOOLS = [
   {
     name: 'browser_navigate',
     description:
-      'Navigate (goto, reload, back, forward) or WAIT for a condition — text, selector, page predicate, a ref\'s state, a network response, network idle, or something to disappear. Waiting is condition-based with a deadline: never sleep and hope. Fastest correct signal first: the URL changing, a ref from browser_snapshot, response:"<url part>", then text:/selector: (open shadow roots included), a predicate last (it does NOT see shadow roots). A DOM wait whose page stops changing ends early with code "stalled". Guide: act.',
+      'Navigate (goto, reload, back, forward) or WAIT for a condition — text, selector, predicate, a ref\'s state, a response, idle, a region that settled (a reply finished), a URL change. Name EVERY way the step can end: anyOf:[…] with the site\'s failure as fail:true or failText — the first match ends the wait and is named. Never one long wait on one guess: steps of ≤60 s. A timeout says what the page shows now. Guide: waiting.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -263,6 +263,19 @@ export const TOOLS = [
         predicate: str('For action:"wait" — a JavaScript expression evaluated in the PAGE (main world; a promise is awaited), polled until truthy. Returns the final value and the time it took.'),
         ref: str('For action:"wait" — an element from browser_snapshot to wait on, with state.'),
         state: str('For action:"wait" with ref.', { enum: ['visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'gone', 'present'], default: 'visible' }),
+        anyOf: {
+          type: 'array',
+          description: 'For action:"wait" — several conditions; the FIRST that matches ends the wait and is named in `matched`. Each entry: one of text | selector (+gone) | predicate | ref (+state) | response | quiet (ms) | idle | settled (+stableMs, busy) | navigated, plus name and fail:true (a failure ends it with satisfied:false, outcome:"failure"). Guide: waiting.',
+          items: { type: 'object' },
+        },
+        failText: { description: 'For action:"wait" — text(s) that mean the step FAILED ("/re/i" for a regex): seen first, the wait ends with outcome:"failure" and the excerpt.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+        quietMs: num('For action:"wait" — also end (outcome "success", matched "quiet") once the page has had no DOM change and no request start/end for this long.'),
+        settled: { description: 'For action:"wait" — a region ("page", a CSS selector — its last match —, or a ref) whose text changed and then stayed unchanged for stableMs while nothing looks busy (Stop/Cancel button, progress bar, aria-busy). Returns the text it gained and its new images: a reply that finished.', anyOf: [{ type: 'string' }, { type: 'boolean' }] },
+        stableMs: num('For settled — how long the text must stay unchanged (default 3000).'),
+        busy: bool('For settled — false ignores busy indicators.', true),
+        navigated: bool('For action:"wait" — end when the URL changes.', false),
+        from: str('For navigated — the URL to compare with (default: the URL when the wait starts; pass the one before your click when the click may already have moved the page).'),
+        requireChange: bool('For settled — false also accepts a region that never changed since the wait began (a reply already complete before the wait), once it holds still with nothing busy.', true),
         pollMs: num('For action:"wait" — how often to look (default: 250 ms, slowing to 1-2 s on long waits).'),
         waitUntil: str('Load condition for goto/reload.', { enum: ['load', 'domcontentloaded', 'idle'], default: 'load' }),
         leaveWithoutAsking: bool('For goto/reload/back/forward — accept the page’s own "Leave site?" (beforeunload) prompt for this navigation instead of stopping at it.', false),
@@ -331,7 +344,7 @@ export const TOOLS = [
   {
     name: 'browser_network',
     description:
-      'Network: list requests (filter by URL, method, status:"failed") or one in full by requestId (headers, timing, bodies). Capture starts when the tab is attached — reload an already-open page. Also: intercept (make requests fail, stall or return your body), record_har + pin (serve from a HAR), downloads (watch_downloads BEFORE the click, then wait_download), fetch with the browser\'s cookies, read_file. Guide: network.',
+      'Network: list requests (filter by URL, method, status:"failed") or one in full by requestId (headers, timing, bodies). Capture starts when the tab is attached — reload an already-open page. Also: intercept (make requests fail, stall or return your body), record_har + pin (serve from a HAR), downloads (watch_downloads BEFORE the click, then wait_download; a stuck one is explained), fetch with the browser\'s cookies — a URL (blob:/data: too) or an element\'s file by ref/selector (img, canvas, video, a), savePath writes it without the download pipeline — and read_file. Guide: network.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -340,11 +353,13 @@ export const TOOLS = [
             'watch_downloads', 'downloads', 'wait_download', 'stop_downloads', 'fetch', 'read_file'],
           default: 'list',
         }),
-        url: str('For action:"fetch" — the URL (relative to the page is fine).'),
+        url: str('For action:"fetch" — the URL: http(s), blob: or data: (relative to the page is fine).'),
+        ref: str('For action:"fetch" — instead of url: the element (from browser_snapshot) whose file to fetch: img/video/audio src, a href, canvas as PNG, svg, CSS background-image.'),
+        selector: str('For action:"fetch" — instead of url or ref: a CSS selector matching exactly one element in the top document.'),
         headers: { type: 'object', description: 'For action:"fetch" — request headers.' },
         body: { description: 'For action:"fetch" — the request body (a string, or JSON).', anyOf: [{ type: 'string' }, { type: 'object' }] },
         bodyBase64: str('For action:"fetch" — a binary request body, base64.'),
-        savePath: str('For action:"fetch" — write the response body to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/); the result gives path, size, sha256, content type and no body.'),
+        savePath: str('For action:"fetch" — write the response body to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/); the result gives path, size, sha256, content type and no body. With recoverPartial: where the recovered file goes.'),
         maxBytes: num('For action:"fetch" without savePath — how much of the body to return (default 262144).'),
         path: str('For action:"read_file" — a file G9BrowserAgent wrote or saw on the browser’s machine: a download’s path, a fetch or screenshot savePath (relative = under its files/ folder). Other files are refused.'),
         offset: num('For action:"read_file" — where to start, in bytes (default 0; the result gives next.offset while there is more).'),
@@ -360,6 +375,8 @@ export const TOOLS = [
           items: { type: 'object' },
         },
         contains: str('For action:"wait_download" — a download whose filename or URL contains this. Omit for any.'),
+        recoverPartial: bool('For action:"wait_download" — a download whose bytes all arrived but the browser never finalised (still .crdownload): copy the partial to its final name (or savePath).', false),
+        removePartial: bool('With recoverPartial — also delete the partial after the copy is verified.', false),
         timeoutMs: num('For action:"wait_download" — how long to wait. Default 30000. For action:"fetch" — the whole fetch\'s deadline (default 60000).'),
         strict: bool('For action:"pin" — fail requests the HAR does not contain instead of letting them through.', false),
         requestId: str('Fetch full detail including the response body for this request.'),
@@ -580,6 +597,245 @@ for (const tool of TOOLS) {
 }
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
+
+// ------------------------------------------------------------------ what tools/list sends (3.11)
+
+/**
+ * (3.11) The tool definitions an MCP client receives — compact — while TOOLS above stays the full source.
+ *
+ * Field report, 2026-11-20: the fifteen definitions cost ~14,100 tokens in EVERY session of every agent that
+ * has G9BrowserAgent configured, whether or not it opens a browser (a client with a large context does not defer MCP
+ * tools). The detail is not lost: TOOLS keeps every word, and the per-tool reference (`browser_status
+ * guide:"tool:<name>"`, `g9://tool/<name>`, mcp/guides.js toolReference) prints it; the strict argument check reads
+ * TOOLS too. What travels is each tool's brief description and, per argument, a short phrase: BRIEFS when one is
+ * written, else the first clause of the full text ("For action:"wait" — wait until …" → "(wait) wait until …"),
+ * nothing for arguments whose name says it all, and no descriptions nested inside items. setup/unit/guides.test.mjs
+ * pins the budget.
+ */
+
+/** Hand-written short texts: "tool" for a tool's description, "tool.arg" for an argument ("" sends none). */
+export const BRIEFS = {
+  browser_status: 'Orientation — CALL FIRST: your current tab, engines, agents and what each owns, Stop state. Answers under Stop. guide:"<topic>" returns a guide (no browser needed); guide:"tool:<name>" every argument of a tool. Guide: start.',
+  browser_engine: 'Launched browsers (Engine 2: Chrome/Edge/CfT, headless by default): launch, list, stop, context (cookies, proxy, locale, stealth), acquire/release, versions, warm. Rarely needed: browser_tabs open launches on demand. Guide: background.',
+  browser_tabs: 'Tabs in every engine: list, open (becomes your current tab), close, focus, attach (the user\'s tab), claim/release, finish (task done: releases your tabs), popout, handoff (to a launched browser), session, wait (a popup), watch, keep_awake, restore. In the user\'s browser a new tab is in the BACKGROUND: readable, not clickable — focus:true first. Guides: start, sharing, background.',
+  browser_snapshot: 'PRIMARY PERCEPTION: the accessibility tree with [ref=eN] on every control, for browser_interact. Fresh one after navigation. Read less: scope, roles/name, interactiveOnly, maxNodes, diff:true. Works on background tabs. Guide: perceive.',
+  browser_interact: 'Real, human-like input: click, type, key, scroll, drag, select, upload, set_value. Target a ref, or role+name / selector (nth), waitMs for a late control. delivery other than "delivered" is unproven: verify, never blindly repeat a state-changing action. Guide: act.',
+  browser_navigate: 'goto, reload, back, forward — or WAIT: text, selector, predicate, ref+state, response, idle, settled (a reply finished), navigated. Name EVERY way the step can end (anyOf, failText — the site\'s failure too); the first match ends it. Steps of ≤60 s. Guide: waiting.',
+  browser_inspect: 'DevTools panels: what:"dom", "styles", "box", "storage", "cookies" (any site, HttpOnly), "frames", "find" (elements by role/name regex, with refs — the cheap way to one control\'s ref). Guides: perceive, debug.',
+  browser_console: 'Console: read buffered output (level, contains, since), clear, evaluate JavaScript in the page\'s main world (job:true for long work; job_status/job_cancel/jobs), inject helpers that survive reloads; expressionFile for a long script. Guides: console, debug.',
+  browser_network: 'Network: list requests (filter, method, status:"failed") or one by requestId; capture starts at attach (reload an open page). intercept, record_har + pin, downloads (watch_downloads BEFORE the click, then wait_download), fetch as the page (a URL, blob:/data:, or an element\'s file by ref/selector; savePath writes it), read_file. Guide: network.',
+  browser_diagnose: '"What is wrong with this page": health (console errors, failed requests, broken assets, unlabeled controls, overflow), performance (a trace; may reload), vitals, memory (leaks). Guide: debug.',
+  browser_screenshot: 'An image — sparingly (a snapshot is cheaper for structure). area:"viewport" is a read; "element" and "fullpage" scroll or resize, so they claim the tab (fullpage refused at stealth). savePath writes it on the browser\'s machine. Guide: perceive.',
+  browser_emulate: 'Emulate a device, viewport, network, CPU, colour scheme, reduced motion, locale or timezone until reset:true. Not stealth-safe (presets change the user agent). Guides: debug, stealth.',
+  browser_dialog: 'Accept or dismiss an alert/confirm/prompt/beforeunload. An open dialog freezes ITS tab until this is called. Leave a page without "Leave site?": navigate/close with leaveWithoutAsking:true. Guide: act.',
+  browser_recording: 'batch: many steps (navigate, click/type, wait, evaluate, extract) in ONE call, stopping at the first failure. Flows as tests with memory: start/stop, suggest/assert, replay (reports surprises), approve (the USER\'s call, never yours), export_spec/import_spec. Guide: recording.',
+  browser_issue: 'Defects with the context a developer needs (URL, console tail, failed requests, screenshots, files, tab video) — write the ticket from them. feedback (no tab): a suggestion about G9BrowserAgent itself. Guide: issues.',
+  'browser_status.guide': 'A topic, "index" or "tool:<name>": returns that guide instead.',
+  'browser_status.callId': 'How did this call end? (from a pending answer or an error)',
+  'browser_status.calls': 'Only your recent calls and how they ended',
+  'browser_engine.lease': '(launch) hold the engine for your session',
+  'browser_engine.profile': '(launch/warm) profile name',
+  'browser_engine.profileFrom': '(launch) a profile of your own, with the sign-ins of this one',
+  'browser_engine.engineId': '(stop/context/acquire/release) which engine',
+  'browser_engine.headless': '(launch) no window (default true)',
+  'browser_tabs.keepAwake': '(open/session) keep a background tab working',
+  'browser_tabs.engine': '(open/session/attach) "extension", "launched" or an engineId',
+  'browser_tabs.context': '(open/handoff) a contextId from browser_engine',
+  'browser_tabs.focus': '(open/session) bring it to the front: needed before clicking in the user\'s browser',
+  'browser_tabs.force': '(claim) take it from another agent — only when the user asks',
+  'browser_tabs.title': '(wait) title substring of the popup',
+  'browser_snapshot.mode': '"a11y+text" adds all visible text',
+  'browser_snapshot.scope': 'Only this subtree: a ref or a CSS selector',
+  'browser_snapshot.roles': 'Only these roles, as flat lines',
+  'browser_snapshot.interactiveOnly': 'Only controls, as flat lines',
+  'browser_snapshot.diff': 'Only what changed since your previous diff:true snapshot',
+  'browser_snapshot.maxNodes': 'Cap on nodes',
+  'browser_interact.role': 'Instead of ref: a role ("button", "link", "textbox"…), with name (regex)',
+  'browser_interact.nth': 'Which match (1-based) when several match',
+  'browser_interact.waitMs': 'Wait (≤60000) for a late or covered target',
+  'browser_interact.ifHidden': 'Background tab of the user\'s browser: "focus" or "popout" instead of refusing',
+  'browser_interact.value': '(set_value) number, true/false or text — verified',
+  'browser_interact.key': '(key) Enter, Tab, Escape, ArrowDown… or one character',
+  'browser_interact.modifiers': 'Keys held, e.g. ["Control"]',
+  'browser_interact.toPercent': '(drag) 0..100 along a slider/scrubber track',
+  'browser_interact.from': '(drag) source ref',
+  'browser_interact.amount': '(scroll) pixels',
+  'browser_interact.direction': '',
+  'browser_interact.values': '(select) value(s), label(s) or text',
+  'browser_interact.selector': 'Instead of ref: a CSS selector',
+  'browser_interact.files': '(upload) absolute paths on the browser\'s machine',
+  'browser_interact.force': 'Click even when covered',
+  'browser_navigate.text': '(wait) text in the page (open shadow roots, same-origin frames)',
+  'browser_navigate.selector': '(wait) a CSS selector matches',
+  'browser_navigate.response': '(wait) a response whose URL contains this or matches /re/',
+  'browser_navigate.gone': '(wait) until it DISAPPEARS',
+  'browser_navigate.idle': '(wait) DOM quiet 500 ms, nothing in flight',
+  'browser_navigate.predicate': '(wait) page JavaScript polled until truthy (no shadow roots)',
+  'browser_navigate.state': '(wait with ref)',
+  'browser_navigate.stableMs': '(settled) ms unchanged, default 3000',
+  'browser_navigate.navigated': '(wait) the URL changed',
+  'browser_navigate.waitUntil': '(goto/reload)',
+  'browser_inspect.role': '(find) a role',
+  'browser_inspect.scope': '(find) only inside this ref or selector',
+  'browser_inspect.selector': 'Instead of ref',
+  'browser_inspect.kind': '(storage)',
+  'browser_console.action': '',
+  'browser_console.expression': '(evaluate/inject) JavaScript for the page',
+  'browser_console.expressionFile': '(evaluate/inject) an absolute path to a script, instead of expression',
+  'browser_console.job': '(evaluate) run as a job: answers at once with a jobId',
+  'browser_console.jobId': '(job_status/job_cancel)',
+  'browser_console.waitMs': '(job_status) wait ≤600000 for it to end',
+  'browser_console.level': 'e.g. "error" or ["error","warning"]',
+  'browser_console.contains': 'Only messages containing this',
+  'browser_console.clear': 'Empty the buffer instead of reading',
+  'browser_network.selector': '(fetch) an element\'s file by CSS selector',
+  'browser_network.savePath': '(fetch) write the body here on the browser\'s machine',
+  'browser_network.path': '(read_file) a file G9BrowserAgent wrote or saw',
+  'browser_network.har': '(pin) a HAR from record_har',
+  'browser_network.rules': '(intercept)',
+  'browser_network.contains': '(wait_download) filename or URL contains this',
+  'browser_network.requestId': 'One request in full',
+  'browser_network.filter': 'URL substring (list), URL filter (pin/intercept)',
+  'browser_network.status': '"failed", "pending" or a status code',
+  'browser_network.format': '"har" for a HAR 1.2 document',
+  'browser_network.clear': 'Empty the buffer instead of reading',
+  'browser_network.headers': '(fetch)',
+  'browser_network.body': '(fetch)',
+  'browser_network.method': '',
+  'browser_screenshot.area': '"element" needs ref',
+  'browser_screenshot.savePath': 'Write it on the browser\'s machine',
+  'browser_screenshot.thumbnail': '(savePath) also return a small JPEG',
+  'browser_screenshot.format': '',
+  'browser_emulate.device': '', 'browser_emulate.network': '', 'browser_emulate.colorScheme': '', 'browser_emulate.reducedMotion': '',
+  'browser_emulate.cpuThrottle': 'Slowdown, e.g. 4',
+  'browser_emulate.reset': 'Clear every override',
+  'browser_recording.action': '',
+  'browser_recording.steps': '(batch) [{action: navigate|click|type|key|select|scroll|wait|evaluate|extract|…, …}] — guide recording',
+  'browser_recording.id': 'Recording id',
+  'browser_recording.engine': '(replay) "launched" runs it in a launched browser',
+  'browser_recording.timing': '(replay) the person\'s pace by default',
+  'browser_recording.assertion': '(assert) the kind; "aria" is the one to prefer',
+  'browser_recording.expected': '(assert)', 'browser_recording.contains': '(assert)', 'browser_recording.selector': '(assert) instead of ref',
+  'browser_recording.variables': '(replay/batch) values for {{name}}',
+  'browser_issue.action': '',
+  'browser_issue.engine': 'Which store, for tab-free actions',
+  'browser_issue.title': '(create/update/feedback)',
+  'browser_issue.tool': '(feedback) the tool it is about',
+  'browser_issue.body': '(create/update/feedback) what happened, what was expected',
+  'browser_issue.category': '', 'browser_issue.severity': '', 'browser_issue.status': '', 'browser_issue.area': '',
+  'browser_issue.withScreenshot': '(create) capture the viewport now',
+  'browser_issue.id': 'Issue id',
+  'browser_navigate.timeoutMs': 'Deadline ms (wait: default 15000, up to 2 h)',
+  'browser_navigate.url': '(goto)',
+  'browser_snapshot.name': 'Only nodes whose name matches (regex)',
+  'browser_interact.name': 'With role: the accessible name (regex)',
+  'browser_interact.ref': 'From browser_snapshot, e.g. "e12"',
+  'browser_inspect.name': '(find) name regex',
+  'browser_inspect.ref': 'From browser_snapshot',
+  'browser_network.ref': '(fetch) an element\'s file, by ref',
+  'browser_network.url': '(fetch) http(s), blob: or data:',
+  'browser_navigate.anyOf': '[{text|selector|predicate|ref+state|response|quiet|idle|settled|navigated, name?, fail?}]: the first match ends the wait.',
+  'browser_navigate.failText': 'Text(s) meaning the step failed ("/re/i" ok): ends the wait with outcome "failure".',
+  'browser_navigate.settled': '"page", a selector or a ref: its text changed then held still stableMs with nothing busy. Returns the added text and images.',
+  'browser_navigate.quietMs': 'Also end once the page is quiet (no DOM change, no request) this long.',
+};
+
+/**
+ * (3.11) Arguments tools/list does not advertise: the rare ones (a handoff persona, an approval's audit fields, the
+ * import/export plumbing, fine-tuning knobs). They are still ACCEPTED — the strict check reads TOOLS — and the
+ * per-tool reference lists them; the guide for the work names the ones it needs, and an error that needs one names
+ * it (stallMs:0, recoverPartial, leaveWithoutAsking …). A tool's brief says how many there are and where.
+ */
+export const ADVANCED = {
+  browser_status: ['waitMs', 'limit'],
+  browser_engine: ['stopWhenReleased', 'keepSessionCookies', 'proxyBypass', 'windowSize', 'downloadPath', 'download', 'version', 'force'],
+  browser_tabs: ['on', 'newWindow', 'detach', 'leaveWithoutAsking', 'includeStorage', 'profile', 'proxy', 'proxyBypass', 'headless', 'stealth',
+    'locale', 'timezone', 'launch', 'matchViewport', 'width', 'height', 'left', 'top', 'openerTabId'],
+  browser_snapshot: ['matchCase', 'exact', 'includeText'],
+  browser_interact: ['matchCase', 'exact', 'fast', 'typos', 'repeat', 'toX', 'toY', 'fileData', 'fileUrls', 'seed', 'expectSamePage'],
+  browser_navigate: ['pollMs', 'stallMs', 'leaveWithoutAsking', 'hard', 'steps', 'requireChange', 'from'],
+  browser_inspect: ['matchCase', 'exact', 'all', 'depth'],
+  browser_console: ['runNow', 'all', 'since'],
+  browser_network: ['bodyBase64', 'offset', 'length', 'strict', 'removePartial', 'recoverPartial', 'includeBody', 'maxBytes'],
+  browser_screenshot: ['quality', 'thumbnailWidth'],
+  browser_emulate: ['reloadIfNeeded'],
+  browser_issue: ['filedAs', 'mime', 'dataBase64', 'attachmentId', 'includeBytes', 'quality', 'everyNthFrame', 'note'],
+  browser_recording: ['base', 'seed', 'signature', 'compare', 'seedKnownWorld', 'environment', 'urlNormalizers', 'by', 'note', 'expectLastRunAt',
+    'spec', 'approved', 'images', 'includeImages', 'visualMode', 'masks', 'maxNodes', 'operator', 'absent', 'method', 'minCount', 'maxCount',
+    'maxViolations', 'threshold', 'level', 'suite', 'folder', 'tags', 'startUrl', 'qaTestCaseIds', 'parameters', 'includeAttachments', 'mode',
+    'bundle', 'atStep', 'state', 'status', 'context'],
+};
+
+/** Arguments whose name and type say enough. */
+const SELF_EXPLANATORY = new Set(['tabId', 'session', 'seed', 'humanize', 'x', 'y', 'width', 'height']);
+
+/** The first clause of a full argument description, at most 90 characters. Pure. */
+export function autoBrief(description) {
+  let d = String(description ?? '').replace(/\s+/g, ' ').trim();
+  if (!d) return '';
+  let tag = '';
+  const m = /^For ([^—]{1,70}?) — /.exec(d);
+  if (m) {
+    tag = `(${m[1].replace(/\b(?:action|what|kind):/g, '').replace(/"/g, '')}) `;
+    d = d.slice(m[0].length);
+  }
+  if (/^(?:What to do|Which [a-z ]+|Default "?[\w-]+"?)\.?$/i.test(d)) return tag.trim().replace(/^\((.*)\)$/, 'for $1');
+  const cut = d.search(/(?<=.{20,})(?<!\be\.g|\bi\.e|\betc)(?:\. |; | — |: (?=[A-Z]))/);
+  if (cut > 0) d = d.slice(0, cut);
+  d = d.replace(/\.$/, '');
+  if (d.length > 72) d = `${d.slice(0, 72).replace(/[\s,(]+\S*$/, '')}…`;
+  // An opening bracket the cut left open is closed, so the phrase still reads as one.
+  const open = (d.match(/\(/g) ?? []).length - (d.match(/\)/g) ?? []).length;
+  if (open > 0) d += ')'.repeat(open);
+  return tag + d;
+}
+
+function wireProperty(tool, key, prop) {
+  const out = {};
+  for (const [k, v] of Object.entries(prop)) {
+    if (k === 'description') continue;
+    if (k === 'items' && v && typeof v === 'object') out.items = stripDescriptions(v);
+    else if (k === 'anyOf' && Array.isArray(v)) out.anyOf = v.map(stripDescriptions);
+    else out[k] = v;
+  }
+  const brief = Object.hasOwn(BRIEFS, `${tool}.${key}`) ? BRIEFS[`${tool}.${key}`]
+    : SELF_EXPLANATORY.has(key) ? '' : autoBrief(prop.description);
+  return brief ? { ...out, description: brief } : out;
+}
+
+function stripDescriptions(schema) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
+  const out = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'description') continue;
+    if (k === 'properties' && v && typeof v === 'object') out.properties = Object.fromEntries(Object.entries(v).map(([pk, pv]) => [pk, stripDescriptions(pv)]));
+    else if ((k === 'items' || k === 'additionalProperties') && v && typeof v === 'object') out[k] = stripDescriptions(v);
+    else if (k === 'anyOf' && Array.isArray(v)) out.anyOf = v.map(stripDescriptions);
+    else out[k] = v;
+  }
+  return out;
+}
+
+/** One tool as tools/list sends it. Pure. */
+export function wireTool(tool) {
+  const properties = tool.inputSchema?.properties ?? {};
+  const hidden = new Set((ADVANCED[tool.name] ?? []).filter((k) => k in properties && !(tool.inputSchema?.required ?? []).includes(k)));
+  const description = BRIEFS[tool.name] ?? tool.description;
+  return {
+    name: tool.name,
+    description: hidden.size ? `${description} (+${hidden.size} rarer arguments: guide:"tool:${tool.name}")` : description,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: Object.fromEntries(Object.entries(properties).filter(([k]) => !hidden.has(k)).map(([k, p]) => [k, wireProperty(tool.name, k, p)])),
+    },
+    ...(tool.annotations ? { annotations: tool.annotations } : {}),
+  };
+}
+
+/** What tools/list returns. Built on first use, after every module has added to TOOLS. */
+export function wireTools() {
+  return TOOLS.map(wireTool);
+}
 
 // ------------------------------------------------------------------ argument names (3.5)
 

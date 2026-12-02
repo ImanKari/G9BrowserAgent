@@ -70,7 +70,26 @@ export const DEFAULTS = Object.freeze({
   /** Which releases the desktop app follows: 'stable' | 'beta'. */
   updateChannel: 'stable',
   schedule: Object.freeze([]),
+  /**
+   * (3.11) Other extensions whose OWN pages (chrome-extension://<id>/…) agents may drive: a list of
+   * 32-letter extension ids, or ["*"] for any. Empty (the default): every extension page is refused, as
+   * before. For an operator who owns the profile — a browser node whose VPN extension must be switched on
+   * after a restart. G9BrowserAgent's own pages (the side panel: Stop, Resume) are never drivable, listed
+   * or not. Engine 2 reaches such pages over its pipe; Engine 1 only in a Chromium started with
+   * --extensions-on-chrome-urls (docker/root/usr/local/bin/g9-chromium adds it when this is set).
+   */
+  controlExtensions: Object.freeze([]),
 });
+
+/** A Chrome extension id: 32 letters a–p. */
+export const EXTENSION_ID = /^[a-p]{32}$/;
+
+/** (3.11) settings.controlExtensions as a clean list (lower case, valid ids or "*"), [] when unset. */
+export function controlExtensionsOf(settings) {
+  const list = settings?.controlExtensions;
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.map((x) => String(x ?? '').trim().toLowerCase()).filter((x) => x === '*' || EXTENSION_ID.test(x)))];
+}
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -167,6 +186,14 @@ export function validateSettings(s) {
     eint('quality', 1, 100);
     eint('maxWidth', 64, 8192);
     eint('maxHeight', 64, 8192);
+  }
+  if (!Array.isArray(s.controlExtensions)) {
+    problems.push('controlExtensions must be a list of extension ids (32 letters a–p, as chrome://extensions shows them), or ["*"] for any; [] for none.');
+  } else {
+    const bad = s.controlExtensions.filter((x) => typeof x !== 'string' || !(x.trim() === '*' || EXTENSION_ID.test(x.trim().toLowerCase())));
+    if (bad.length) {
+      problems.push(`controlExtensions holds ${bad.map((x) => JSON.stringify(x)).join(', ')} ${bad.length > 1 ? 'are not extension ids' : 'is not an extension id'} — use the 32-letter id (a–p) chrome://extensions or edge://extensions shows, or "*" for any.`);
+    }
   }
   if (!Array.isArray(s.schedule)) {
     problems.push('schedule must be an array (use the schedule.* admin ops to edit it).');

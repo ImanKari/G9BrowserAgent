@@ -434,6 +434,57 @@ await test('(3.10) wait response: a URL path stays a URL part; only /body/flags 
   assert.equal(responseRegex('/chat\\/.+\\/stream/i')[2], 'i');
 });
 
+await test('(3.11) wait conditions: anyOf, failText, quietMs and settled build one validated list; selectors in a predicate are found', async () => {
+  const nav = await import('../extension/tools/navigate.js');
+  const { buildConditions, selectorsIn, textRegex, conditionLabel, describePage, lookExpression, refStateOk } = nav;
+  const c = buildConditions({ text: 'Done', failText: ['/went wrong|failed/i', 'Limit reached'], quietMs: 2000 });
+  assert.deepEqual(c.map((x) => [x.kind, x.fail]), [['text', false], ['text', true], ['text', true], ['quiet', false]]);
+  assert.deepEqual(c[1].regex, ['went wrong|failed', 'i']);
+  assert.equal(c[2].regex, undefined, 'a plain text is literal');
+  assert.equal(conditionLabel(c[1]), 'failText "/went wrong|failed/i"');
+  const any = buildConditions({ anyOf: [{ response: '/api/save', name: 'saved' }, { ref: 'e4', state: 'gone' }, { settled: 'main', stableMs: 1500 }, { settled: 'e12' }, { navigated: true }, { idle: true }] });
+  assert.deepEqual(any.map((x) => x.kind), ['response', 'ref', 'settled', 'settled', 'navigated', 'idle']);
+  assert.equal(any[0].match('https://x/api/save?id=1'), true);
+  assert.equal(any[2].region, 'main');
+  assert.equal(any[2].stableMs, 1500);
+  assert.equal(any[3].regionRef, 'e12', 'a ref names the settled region');
+  assert.equal(any[5].quiet, 500);
+  assert.equal(buildConditions({ settled: true })[0].region, null, 'settled:true is the whole page');
+  for (const [args, re] of [
+    [{ anyOf: [] }, /non-empty/], [{ anyOf: [{ text: 'a', selector: 'b' }] }, /mixes text \+ selector/], [{ anyOf: [{ texts: 'a' }] }, /"texts"/],
+    [{ failText: 'x' }, /Every condition means failure/], [{ anyOf: [{ text: 'a', fail: true }] }, /Every condition means failure/],
+    [{ quietMs: 50 }, /quiet is a time/], [{ settled: 'main', stableMs: 10 }, /stableMs/], [{ anyOf: [{ ref: 'e1', state: 'shiny' }] }, /state must be/],
+    [{ anyOf: Array.from({ length: 13 }, (_, i) => ({ text: String(i) })) }, /At most 12/],
+  ]) assert.throws(() => buildConditions(args), (e) => re.test(e.message) && e.errorCode === 'bad_argument', JSON.stringify(args));
+  assert.deepEqual(selectorsIn(`document.querySelector('[data-testid=stop-button]') && !document.querySelectorAll("div.msg > p").length && el.closest(\`.turn\`) && x.matches('a[href="/x"]')`),
+    ['[data-testid=stop-button]', 'div.msg > p', '.turn', 'a[href="/x"]']);
+  assert.deepEqual(selectorsIn('document.querySelector(`#${id}`)'), [], 'a template with a placeholder is not checked');
+  assert.ok(textRegex('/rate limit/i') && textRegex('/fail(ed)?/') && !textRegex('/api/v1/'));
+  assert.match(describePage({ url: 'https://a/', title: 'T', busy: ['Stop (button)'], alerts: ['Oops'], lastText: 'end' }), /busy: Stop \(button\); alerts: "Oops"; its text ends "end"/);
+  assert.match(describePage({ url: 'https://a/', title: 'T', busy: [], alerts: [], lastText: '' }), /nothing looks busy/);
+  const conds = buildConditions({ anyOf: [{ text: '/a|b/i' }, { selector: '#x', gone: true }, { settled: 'main' }, { predicate: '1' }] });
+  for (const expr of [lookExpression('w1', conds, { busy: true }), nav.settledResultExpression('w1', conds[2]), nav.excerptExpression(10, 4)]) {
+    assert.doesNotThrow(() => new Function(`return ${expr}`), 'the page expression parses');
+  }
+  // The page must receive \s, not s: a template literal eats one backslash (review, 3.11).
+  assert.ok(nav.excerptExpression(1, 1).includes('/\\s+/g'), 'the excerpt sends \\s to the page');
+  assert.ok(lookExpression('w1', conds, { busy: true }).includes("replace(/\\s+/g, ' ')"), 'the busy names send \\s to the page');
+  assert.ok(lookExpression('w1', conds, { busy: true }).includes('/^(stop|cancel|abort)\\b|^(توقف|لغو)/i'), 'the Stop pattern reaches the page with its \\b');
+  // A literal path with letters after it is not a regex; "i" alone or a regex character makes one.
+  assert.equal(textRegex('/home/ims'), null);
+  assert.ok(textRegex('/failed/i'));
+  // settled:true beside a selector or ref takes it as the region (it was dropped silently).
+  assert.equal(buildConditions({ anyOf: [{ settled: true, selector: '#chat .msg' }] })[0].region, '#chat .msg');
+  assert.equal(buildConditions({ anyOf: [{ settled: true, ref: 'e12' }] })[0].regionRef, 'e12');
+  assert.equal(buildConditions({ settled: 'page', requireChange: false })[0].requireChange, false);
+  assert.equal(buildConditions({ navigated: true, from: 'https://a/x' })[0].from, 'https://a/x');
+  assert.equal(nav.addedText('Q: hi', 'Q: hi The answer'), 'The answer');
+  assert.equal(nav.addedText('', 'all new'), 'all new');
+  assert.equal(refStateOk('gone', { connected: false }), true);
+  assert.equal(refStateOk('enabled', { connected: true, disabled: false }), true);
+  assert.equal(refStateOk('visible', { connected: false }), false);
+});
+
 await test('(3.10) expressionFile: the daemon reads an absolute path (≤ 1 MB) into expression; relative, missing or both are refused', async () => {
   const { expressionFromFile } = await import('../daemon/router.js');
   const fs = await import('node:fs');
@@ -2385,6 +2436,97 @@ await test('(3.5) downloads: an end the worker had no record of is not dropped; 
     () => runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'song-54', timeoutMs: 3000 }),
     /NETWORK_FAILED.*connection failed.*could not tie this download to this tab/s,
   );
+  await runtime.runTool('browser_network', { action: 'stop_downloads', tabId: 7 });
+});
+
+await test('(3.11) downloads: a stuck download is explained from the browser\'s live record; recoverPartial asks the daemon for the partial', async () => {
+  // Field report (Edge 157): a script's blob: <a download> sat as name.crdownload with every byte, and
+  // wait_download said only "timed out". chrome.downloads fires no event for bytes, so the wait reads
+  // the live record (downloads.search) and says state, paused, danger, bytes, the cause and the way past.
+  resetBrowser();
+  await stateModule.setState({ halted: false, currentTabId: null });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+  const item = (id, patch = {}) => ({
+    id,
+    url: `blob:http://example.test/9f-${id}`,
+    referrer: 'http://example.test/',
+    startTime: new Date().toISOString(),
+    state: 'in_progress',
+    filename: `C:\\Users\\qa\\Downloads\\photo-${id}.png`,
+    bytesReceived: 0,
+    totalBytes: 268,
+    fileSize: 0,
+    exists: true,
+    mime: 'image/png',
+    paused: false,
+    canResume: false,
+    danger: 'safe',
+    ...patch,
+  });
+
+  // Nothing began at all: the text says what that usually means, and how to save the bytes instead.
+  await runtime.runTool('browser_network', { action: 'watch_downloads', tabId: 7 });
+  await assert.rejects(
+    () => runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, timeoutMs: 300 }),
+    (err) => /0 download\(s\) were seen.*allow automatic downloads/.test(err.message) && /browser_network action:"fetch".*savePath/.test(err.message),
+  );
+
+  // 1. Every byte arrived, the browser never finalised it.
+  downloadItems.set(60, item(60));
+  chrome.downloads.onCreated.fire(item(60));
+  await settle();
+  downloadItems.set(60, item(60, { bytesReceived: 268 }));
+  const t0 = Date.now();
+  await assert.rejects(
+    () => runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'photo-60', timeoutMs: 1_200 }),
+    (err) => /photo-60\.png.*in_progress, 268 of 268 bytes, paused:false, danger:"safe"/.test(err.message) &&
+      /url:"blob:http:\/\/example\.test\/9f-60".*savePath:"photo-60\.png"/.test(err.message) &&
+      Array.isArray(err.downloads) && err.downloads[0].stuck?.cause === 'finishing',
+  );
+  // Asked to recover: once it has been quiet for STALL_MS the wait hands it over at once — not at its timeout.
+  const recovered = await runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'photo-60', recoverPartial: true, timeoutMs: 20_000 });
+  assert.ok(Date.now() - t0 < 12_000, 'handed over when stalled, not at the timeout');
+  assert.equal(recovered.state, 'in_progress');
+  assert.equal(recovered.stuck.cause, 'unfinalised');
+  assert.match(recovered.stuck.hint, /never finalised.*recoverPartial:true/);
+  assert.deepEqual({ ...recovered.recover, startedAt: typeof recovered.recover.startedAt },
+    { target: 'C:\\Users\\qa\\Downloads\\photo-60.png', expectedBytes: 268, startedAt: 'number', removePartial: false });
+  // Without the flag, the same download times out naming the cause and the opt-in.
+  await assert.rejects(
+    () => runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'photo-60', timeoutMs: 1_200 }),
+    /unfinalised: All 268 bytes arrived \d+ s ago but the browser never finalised the file.*recoverPartial:true/,
+  );
+
+  // 2. A dangerous file: never recovered, the person's Keep is named; the list says the same.
+  downloadItems.set(61, item(61, { bytesReceived: 268, danger: 'uncommon' }));
+  chrome.downloads.onCreated.fire(item(61, { danger: 'uncommon' }));
+  await settle();
+  await assert.rejects(
+    () => runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'photo-61', recoverPartial: true, timeoutMs: 1_200 }),
+    (err) => /dangerous: The browser flagged the file as dangerous \(danger:"uncommon"\).*Keep/.test(err.message) && /recoverPartial applies only/.test(err.message),
+  );
+  // 3. Paused, resumable.
+  downloadItems.set(62, item(62, { bytesReceived: 100, paused: true, canResume: true }));
+  chrome.downloads.onCreated.fire(item(62, { paused: true, canResume: true }));
+  let list;
+  for (let i = 0; i < 50; i++) {
+    await settle();
+    list = await runtime.runTool('browser_network', { action: 'downloads', tabId: 7 });
+    if (list.downloads.some((d) => d.id === '62')) break;
+  }
+  const byId = Object.fromEntries(list.downloads.map((d) => [d.id, d]));
+  assert.equal(byId['61'].stuck.cause, 'dangerous');
+  assert.equal(byId['61'].danger, 'uncommon');
+  assert.match(byId['61'].saveHint, /action:"fetch"/);
+  assert.equal(byId['62'].stuck.cause, 'paused');
+  assert.equal(byId['62'].paused, true);
+  assert.equal(byId['62'].canResume, true);
+  assert.equal(byId['62'].receivedBytes, 100, 'the live byte count, not the one from onCreated');
+
+  // 4. The browser finished one whose completion event was lost: the live record catches the list up.
+  downloadItems.set(62, item(62, { state: 'complete', bytesReceived: 268, fileSize: 268, endTime: new Date().toISOString() }));
+  const done = await runtime.runTool('browser_network', { action: 'wait_download', tabId: 7, contains: 'photo-62', timeoutMs: 5_000 });
+  assert.equal(done.state, 'complete');
   await runtime.runTool('browser_network', { action: 'stop_downloads', tabId: 7 });
 });
 

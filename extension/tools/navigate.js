@@ -23,7 +23,7 @@ import { clearDiffBases } from './snapshot.js';
  * where the page — and anything fingerprinting it — could see both. In the
  * isolated world it observes the same DOM and is invisible to the page.
  */
-const evaluate = (tabId, expression) => inWorld(tabId, expression);
+const evaluate = (tabId, expression, opts) => inWorld(tabId, expression, opts);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -321,21 +321,607 @@ function stalledError(what, { waitedMs, polls, quietForMs, lastValue, hint }) {
  *   "disabled" | "checked" | "unchecked" | "gone" (removed from the page) | "present".
  * `timeoutMs` up to MAX_WAIT_MS (2 h).
  */
-export async function waitFor(tabId, {
-  text, selector, gone = false, idle = false, predicate = null, ref = null, state = null, pollMs = null, url = null,
-  response = null, stallMs = null, timeoutMs = 15_000,
-} = {}) {
-  timeoutMs = Math.max(1, Math.min(MAX_WAIT_MS, Number(timeoutMs) || 15_000));
+export async function waitFor(tabId, args = {}) {
+  const {
+    text, selector, gone = false, idle = false, predicate = null, ref = null, state = null, pollMs = null, url = null,
+    response = null, stallMs = null, anyOf = null, failText = null, quietMs = null, settled = null, navigated = false,
+  } = args;
+  const timeoutMs = Math.max(1, Math.min(MAX_WAIT_MS, Number(args.timeoutMs) || 15_000));
   // (3.10) DOM conditions stall by default; a predicate (it may read anything) only when asked.
   const stall = (dflt) => (stallMs == null ? dflt : Math.max(0, Number(stallMs) || 0));
 
-  if (idle) return waitForIdle(tabId, timeoutMs);
-  if (response != null && response !== '') return waitForResponse(tabId, String(response), { timeoutMs, pollMs });
-  if (predicate != null && predicate !== '') return waitForPredicate(tabId, String(predicate), { timeoutMs, pollMs, stallMs: stall(0) });
-  if (ref) return waitForRefState(tabId, String(ref), { state: state ?? (gone ? 'gone' : 'visible'), timeoutMs, pollMs, url, stallMs: stall(DEFAULT_STALL_MS) });
+  try {
+    // (3.11) Several ways to end — anyOf, a failure text, "quiet for N ms", a settled region, a navigation: one loop.
+    if (anyOf != null || failText != null || quietMs != null || (settled != null && settled !== false) || navigated === true) {
+      return await waitAny(tabId, buildConditions(args), { timeoutMs, pollMs, url, stallMs });
+    }
+    if (idle) return await waitForIdle(tabId, timeoutMs);
+    if (response != null && response !== '') return await waitForResponse(tabId, String(response), { timeoutMs, pollMs });
+    if (predicate != null && predicate !== '') {
+      // (3.11) A predicate naming selectors that match nothing cannot tell "not yet" from "never": the selectors that
+      // STILL match nothing when it ends are named (on success too — "!querySelector('#spinner-typo')" is true at once).
+      let r;
+      try {
+        r = await waitForPredicate(tabId, String(predicate), { timeoutMs, pollMs, stallMs: stall(0) });
+      } catch (err) {
+        const deadNow = await deadSelectors(tabId, String(predicate));
+        if (deadNow.length && typeof err?.message === 'string') err.message += ` ${deadNow.map(deadSelectorWarning).join(' ')}`;
+        throw err;
+      }
+      const dead = await deadSelectors(tabId, String(predicate));
+      return dead.length ? { ...r, warnings: dead.map(deadSelectorWarning) } : r;
+    }
+    if (ref) return await waitForRefState(tabId, String(ref), { state: state ?? (gone ? 'gone' : 'visible'), timeoutMs, pollMs, url, stallMs: stall(DEFAULT_STALL_MS) });
 
-  if (!text && !selector) throw new Error('waitFor needs text, selector, predicate, ref (+ state), response or idle:true.');
-  return waitForPresence(tabId, { text, selector, gone, timeoutMs, pollMs, stallMs: stall(DEFAULT_STALL_MS) });
+    if (!text && !selector) {
+      throw codedError('bad_argument', 'A wait needs a condition: text, selector, predicate, ref (+ state), response, idle:true, settled, ' +
+        'navigated:true, quietMs, or anyOf:[…] (several, the first that matches ends it; fail:true marks a failure). Nothing was waited for.');
+    }
+    return await waitForPresence(tabId, { text, selector, gone, timeoutMs, pollMs, stallMs: stall(DEFAULT_STALL_MS) });
+  } catch (err) {
+    // (3.11) A wait that ran out says what the page shows NOW, so the agent decides without another call.
+    if (err && (err.errorCode === 'stalled' || /^Timed out after/.test(String(err.message))) && !err.pageSummary) {
+      err.pageSummary = true;
+      const page = await pageSummary(tabId).catch(() => null);
+      if (page) err.message = `${err.message} ${describePage(page)}`;
+    }
+    throw err;
+  }
+}
+
+// ─── (3.11) anyOf: several conditions, the first that matches ends the wait ───────────────────────────────────────
+//
+// Field reports, 2026-11-17 (four of them, one asked for by the owner after watching an agent sit idle for minutes):
+// a wait on ONE condition cannot end on the site's failure ("Image generation failed"), on a limit wall or on "nothing
+// is changing any more", so it runs to its deadline — 400–900 s — while the answer has long been on screen. A wait now
+// names every way the step can end; the first that matches ends it, and the result says which one and whether it was
+// a failure. Everything is generic: no site is named here (overview.md: no app is named in this repository) — "a chat reply finished" is `settled`, a region
+// whose text stopped changing while no busy indicator (aria-busy, a progress bar, a Stop/Cancel control) is visible.
+
+/** The keys one anyOf entry may carry. */
+export const CONDITION_KEYS = Object.freeze([
+  'name', 'fail', 'text', 'selector', 'gone', 'predicate', 'ref', 'state', 'response', 'quiet', 'idle', 'settled', 'stableMs',
+  'busy', 'navigated', 'requireChange', 'from',
+]);
+
+/** (3.11) Default time a settled region's text must stay unchanged (a streamed reply pauses between chunks). */
+export const DEFAULT_STABLE_MS = 3_000;
+/** (3.11) At most this many conditions in one wait. */
+export const MAX_CONDITIONS = 12;
+
+/** What kind of condition an entry is (exactly one). Pure. */
+export function conditionKind(c) {
+  const kinds = [];
+  if (c.text != null && c.text !== '') kinds.push('text');
+  if (c.selector != null && c.selector !== '' && c.settled == null) kinds.push('selector');
+  if (c.predicate != null && c.predicate !== '') kinds.push('predicate');
+  if (c.ref != null && c.ref !== '' && c.settled == null) kinds.push('ref');
+  if (c.response != null && c.response !== '') kinds.push('response');
+  if (c.quiet != null) kinds.push('quiet');
+  if (c.idle === true) kinds.push('idle');
+  if (c.settled != null && c.settled !== false) kinds.push('settled');
+  if (c.navigated === true) kinds.push('navigated');
+  return kinds;
+}
+
+/**
+ * (3.11) The conditions of a wait, from its arguments: `anyOf` entries, else the single top-level condition; then the
+ * failure texts (`failText`, a string or a list; "/re/flags" is a regex) and `quietMs`. Validated. Pure.
+ */
+export function buildConditions(args) {
+  const list = [];
+  if (args.anyOf != null) {
+    if (!Array.isArray(args.anyOf) || !args.anyOf.length) throw codedError('bad_argument', 'anyOf must be a non-empty list of conditions. Nothing was waited for.');
+    args.anyOf.forEach((c, i) => {
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw codedError('bad_argument', `anyOf[${i}] must be an object. Nothing was waited for.`);
+      const unknown = Object.keys(c).filter((k) => !CONDITION_KEYS.includes(k));
+      if (unknown.length) {
+        throw codedError('bad_argument', `anyOf[${i}] has ${unknown.map((k) => JSON.stringify(k)).join(', ')}, which a condition does not take. ` +
+          `A condition takes: ${CONDITION_KEYS.join(', ')}. Nothing was waited for.`);
+      }
+      list.push({ ...c });
+    });
+  } else {
+    const single = {};
+    for (const k of ['text', 'selector', 'gone', 'predicate', 'ref', 'state', 'response', 'idle', 'settled', 'stableMs', 'busy', 'navigated', 'requireChange', 'from']) {
+      if (args[k] !== undefined && args[k] !== null) single[k] = args[k];
+    }
+    if (single.idle === false) delete single.idle;
+    if (single.navigated === false) delete single.navigated;
+    if (conditionKind(single).length) list.push(single);
+  }
+  const fails = args.failText == null ? [] : (Array.isArray(args.failText) ? args.failText : [args.failText]);
+  for (const t of fails) {
+    if (typeof t !== 'string' || !t) throw codedError('bad_argument', 'failText must be a text (or a list of texts; "/re/flags" for a regex). Nothing was waited for.');
+    list.push({ text: t, fail: true, name: `failText ${JSON.stringify(t)}` });
+  }
+  if (args.quietMs != null) list.push({ quiet: args.quietMs, name: 'quiet' });
+  if (!list.length) throw codedError('bad_argument', 'The wait has no condition. Nothing was waited for.');
+  if (list.length > MAX_CONDITIONS) throw codedError('bad_argument', `At most ${MAX_CONDITIONS} conditions in one wait (got ${list.length}). Nothing was waited for.`);
+  if (list.every((c) => c.fail === true)) throw codedError('bad_argument', 'Every condition means failure (fail:true, failText): add one that means success (text, selector, ref, settled, response…). Nothing was waited for.');
+  return list.map((c, index) => {
+    const kinds = conditionKind(c);
+    if (kinds.length !== 1) {
+      throw codedError('bad_argument', kinds.length
+        ? `Condition ${index} mixes ${kinds.join(' + ')}: one kind per condition (put each in its own anyOf entry). Nothing was waited for.`
+        : `Condition ${index} names no kind: text, selector, predicate, ref, response, quiet, idle, settled or navigated. Nothing was waited for.`);
+    }
+    const kind = kinds[0];
+    const out = { index, kind, fail: c.fail === true, name: c.name != null ? String(c.name).slice(0, 80) : null };
+    switch (kind) {
+      case 'text': {
+        const re = textRegex(c.text);
+        out.text = String(c.text);
+        if (re) { try { new RegExp(re[1], re[2]); out.regex = [re[1], re[2].replace(/[gy]/g, '')]; } catch (e) { throw codedError('bad_argument', `Condition ${index}: ${e.message}. Nothing was waited for.`); } }
+        out.gone = c.gone === true;
+        break;
+      }
+      case 'selector': out.selector = String(c.selector); out.gone = c.gone === true; break;
+      case 'predicate': out.predicate = String(c.predicate); break;
+      case 'ref':
+        out.ref = String(c.ref);
+        out.state = c.state ?? (c.gone === true ? 'gone' : 'visible');
+        if (!REF_STATES.has(out.state)) throw codedError('bad_argument', `Condition ${index}: state must be one of ${[...REF_STATES].join(', ')}. Nothing was waited for.`);
+        break;
+      case 'response': {
+        out.response = String(c.response);
+        const re = responseRegex(out.response);
+        try { out.match = re ? ((u) => new RegExp(re[1], re[2]).test(u)) : ((u) => u.includes(out.response)); out.match(''); } catch (e) {
+          throw codedError('bad_argument', `Condition ${index}: response must be a URL part or a /regex/: ${e.message}. Nothing was waited for.`);
+        }
+        break;
+      }
+      case 'quiet': {
+        const ms = Number(c.quiet === true ? 2_000 : c.quiet);
+        if (!(ms >= 200 && ms <= 600_000)) throw codedError('bad_argument', `Condition ${index}: quiet is a time in ms, 200…600000. Nothing was waited for.`);
+        out.quiet = ms;
+        break;
+      }
+      case 'idle': out.quiet = 500; out.noPending = true; break;
+      case 'settled': {
+        // A selector or ref given beside settled:true names the region (it used to be dropped silently).
+        let region = c.settled === true || c.settled === 'page' || c.settled === '' ? null : c.settled;
+        if (region == null && c.selector) region = String(c.selector);
+        if (region == null && c.ref) region = String(c.ref);
+        if (region != null && typeof region !== 'string') throw codedError('bad_argument', `Condition ${index}: settled is true, "page", a CSS selector or a ref (eN). Nothing was waited for.`);
+        if (region && /^(?:[a-z]+\d*_)?e\d+$/i.test(region)) out.regionRef = region; else out.region = region;
+        const stable = c.stableMs == null ? DEFAULT_STABLE_MS : Number(c.stableMs);
+        if (!(stable >= 300 && stable <= 600_000)) throw codedError('bad_argument', `Condition ${index}: stableMs is 300…600000. Nothing was waited for.`);
+        out.stableMs = stable;
+        out.busy = c.busy !== false;
+        if (c.requireChange === false) out.requireChange = false;
+        break;
+      }
+      case 'navigated': if (c.from) out.from = String(c.from); break;
+      default: break;
+    }
+    return out;
+  });
+}
+
+/**
+ * (3.11) Is a condition's text a /regex/flags? The flag i alone, or a regex character in the body ("/rate limit/i",
+ * "/fail(ed|ure)/"); a plain "/path/" or "/home/ims" stays a literal. → [, body, flags] or null. Pure.
+ */
+export function textRegex(text) {
+  const m = /^\/(.+)\/([dgimsuyv]*)$/.exec(String(text));
+  return m && (m[2] === 'i' || /[\\^$.*+?()[\]{}|]/.test(m[1])) ? m : null;
+}
+
+/** How a condition is named in a result and a message. Pure. */
+export function conditionLabel(c) {
+  if (c.name) return c.name;
+  switch (c.kind) {
+    case 'text': return `text ${JSON.stringify(c.text)}${c.gone ? ' gone' : ''}`;
+    case 'selector': return `selector ${c.selector}${c.gone ? ' gone' : ''}`;
+    case 'predicate': return 'predicate';
+    case 'ref': return `${c.ref} ${c.state}`;
+    case 'response': return `response ${JSON.stringify(c.response)}`;
+    case 'quiet': return `quiet ${c.quiet} ms`;
+    case 'idle': return 'idle';
+    case 'settled': return `settled ${c.regionRef ?? c.region ?? 'page'}`;
+    case 'navigated': return 'navigated';
+    default: return c.kind;
+  }
+}
+
+/**
+ * (3.11) Busy indicators anywhere in the page (open shadow roots included): visible aria-busy="true", role=progressbar
+ * or <progress>, and buttons whose name starts with Stop / Cancel (a reply being generated, an upload). Names, at most 6.
+ */
+const BUSY_SOURCE = `
+  const g9Visible = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0; };
+  const g9Name = (el) => String(el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 50);
+  const g9Busy = () => {
+    const out = [];
+    const STOP = /^(stop|cancel|abort)\\b|^(توقف|لغو)/i;
+    for (const r of g9Roots()) {
+      let els;
+      try { els = r.querySelectorAll('[aria-busy="true"],[role="progressbar"],progress,button,[role="button"]'); } catch { continue; }
+      for (const el of els) {
+        if (out.length >= 6) return out;
+        const tag = el.tagName;
+        const role = el.getAttribute('role');
+        if (tag === 'BUTTON' || role === 'button') {
+          const n = g9Name(el);
+          if (n && STOP.test(n) && g9Visible(el) && !el.disabled) out.push(n + ' (button)');
+        } else if (g9Visible(el)) {
+          out.push((g9Name(el) || tag.toLowerCase()) + (el.getAttribute('aria-busy') === 'true' ? ' (aria-busy)' : ' (progress)'));
+        }
+      }
+    }
+    return out;
+  };
+`;
+
+/** (3.11) The text of a settle region: the whole composed page, the LAST element a selector matches, or a node. */
+const REGION_SOURCE = `
+  const g9RegionText = (sel) => {
+    if (!sel) return g9Text();
+    let last = null;
+    for (const r of g9Roots()) { try { const all = r.querySelectorAll(sel); if (all.length) last = all[all.length - 1]; } catch (e) { return { error: String(e && e.message || e) }; } }
+    return last ? (last.innerText ?? last.textContent ?? '') : null;
+  };
+  const g9Hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + s.length; };
+  const g9Images = (sel) => {
+    const out = [];
+    const roots = sel ? [] : g9Roots();
+    if (sel) { for (const r of g9Roots()) { try { const all = r.querySelectorAll(sel); if (all.length) roots[0] = all[all.length - 1]; } catch {} } }
+    for (const r of roots) { if (!r) continue; for (const img of r.querySelectorAll('img')) { const src = img.currentSrc || img.src; if (src && img.naturalWidth > 1) out.push({ src: src.slice(0, 2048), alt: (img.alt || '').slice(0, 120), width: img.naturalWidth, height: img.naturalHeight }); } }
+    return out;
+  };
+`;
+
+/**
+ * (3.11) One look at every DOM condition of a wait, in ONE isolated-world evaluation: texts, selectors, settled regions
+ * (state kept on the isolated world's window, per wait id in a map — two waits on one tab never share it — so a
+ * region's full text never crosses CDP while it streams), busy indicators and the URL. Exported for the unit suite.
+ */
+export function lookExpression(waitId, conditions, { busy = false } = {}) {
+  const id = JSON.stringify(waitId);
+  const probes = conditions.map((c) => {
+    switch (c.kind) {
+      case 'text': return c.regex
+        ? `(() => { const re = new RegExp(${JSON.stringify(c.regex[0])}, ${JSON.stringify(c.regex[1])}); const t = text(); const m = re.exec(t); return m ? { hit: ${!c.gone}, at: m.index, len: m[0].length } : { hit: ${c.gone} }; })()`
+        : `(() => { const t = text(); const at = t.indexOf(${JSON.stringify(c.text)}); return at >= 0 ? { hit: ${!c.gone}, at, len: ${c.text.length} } : { hit: ${c.gone} }; })()`;
+      case 'selector': return `({ hit: g9Query(${JSON.stringify(c.selector)}) === ${!c.gone} })`;
+      case 'settled': return `(() => {
+          const t = g9RegionText(${JSON.stringify(c.region ?? null)});
+          if (t && typeof t === 'object') return t;
+          const now = Date.now();
+          const h = t == null ? 'none' : g9Hash(t);
+          const st = W.s[${c.index}] || (W.s[${c.index}] = { start: t, startImgs: g9Images(${JSON.stringify(c.region ?? null)}).map((i) => i.src), last: h, since: now, changed: false });
+          if (h !== st.last) { st.last = h; st.since = now; }
+          if (t !== st.start) st.changed = true;
+          return { stableFor: now - st.since, changed: st.changed, length: t == null ? null : t.length, missing: t == null };
+        })()`;
+      default: return 'null';
+    }
+  });
+  return `(() => { ${DEEP_SOURCE} ${BUSY_SOURCE} ${REGION_SOURCE}
+    const all = window.__g9Waits || (window.__g9Waits = {});
+    const W = all[${id}] || (all[${id}] = { s: {} });
+    let cached = null; const text = () => (cached == null ? (cached = g9Text()) : cached);
+    try {
+      return { url: location.href, busy: ${busy ? 'g9Busy()' : '[]'}, r: [${probes.join(',')}] };
+    } catch (e) { return { error: String(e && e.message || e) }; }
+  })()`;
+}
+
+/** (3.11) What a settled region added since the wait began: the text after the common prefix, and new images. */
+export function settledResultExpression(waitId, c) {
+  return `(() => { ${DEEP_SOURCE} ${REGION_SOURCE}
+    const W = window.__g9Waits && window.__g9Waits[${JSON.stringify(waitId)}]; const st = W ? W.s[${c.index}] : null;
+    const t = g9RegionText(${JSON.stringify(c.region ?? null)}) || '';
+    const start = st && typeof st.start === 'string' ? st.start : '';
+    let i = 0; while (i < start.length && i < t.length && start.charCodeAt(i) === t.charCodeAt(i)) i++;
+    const added = t.slice(i).trim();
+    const seen = new Set(st ? st.startImgs : []);
+    const images = g9Images(${JSON.stringify(c.region ?? null)}).filter((im) => !seen.has(im.src)).slice(0, 10);
+    return { added: added.length > 8000 ? added.slice(0, 8000) : added, addedLength: added.length, truncated: added.length > 8000, images, changed: !!(st && st.changed) };
+  })()`;
+}
+
+/** (3.11) An excerpt of the page text around a matched text (the failure line an agent reports). */
+export function excerptExpression(at, len) {
+  return `(() => { ${DEEP_SOURCE} const t = g9Text(); const a = Math.max(0, ${Number(at)} - 120); return t.slice(a, ${Number(at)} + ${Number(len)} + 120).replace(/\\s+/g, ' ').trim(); })()`;
+}
+
+/**
+ * (3.11) A settled region given as a ref is read through ITS node (callInWorld resolves it in its own frame's world,
+ * an out-of-process frame included): a hash and length a look, the whole text only at the start and the end.
+ */
+const NODE_TEXT_FN = `function (full) {
+  if (!this.isConnected) return { missing: true };
+  const t = this.innerText ?? this.textContent ?? '';
+  let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const out = { hash: (h >>> 0).toString(36) + ':' + t.length, length: t.length };
+  if (full) out.text = t.length > 200000 ? t.slice(0, 200000) : t;
+  return out;
+}`;
+
+/** What a region gained: the text after the common prefix of start and end. Pure. */
+export function addedText(start, end) {
+  const a = String(start ?? '');
+  const b = String(end ?? '');
+  let i = 0;
+  while (i < a.length && i < b.length && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return b.slice(i).trim();
+}
+
+/** (3.11) Page reads made while a wait reports (a summary, an excerpt, the cleanup) never eat the call's budget. */
+const REPORT_READ_MS = 3_000;
+
+let waitSeq = 0;
+
+/**
+ * (3.11) Wait until the first of several conditions matches. Each look reads every DOM condition in one evaluation,
+ * the network buffer once for every response condition, each predicate (bounded to 5 s a look, skipped past the
+ * deadline) and each ref; the stall tracker gives "quiet" its time. → { satisfied, outcome: "success"|"failure",
+ * matched: { index, kind, name }, waitedMs, polls, quietForMs, pendingRequests, … per kind: value (predicate),
+ * response, text/images/changed (settled), excerpt (text), url (navigated); warnings }
+ * A failure condition ends the wait with satisfied:false and outcome "failure" — a result, not an error: the wait
+ * worked, the page said no.
+ */
+async function waitAny(tabId, conditions, { timeoutMs, pollMs, url, stallMs }) {
+  const waitId = `w${Date.now().toString(36)}${(++waitSeq).toString(36)}`;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
+  const nodes = new Map();
+  for (const c of conditions) {
+    if (c.kind === 'ref') nodes.set(c.index, await resolveRef(tabId, c.ref, url));
+    if (c.kind === 'settled' && c.regionRef) {
+      const node = await resolveRef(tabId, c.regionRef, url);
+      nodes.set(c.index, node);
+      const first = await callInWorld(tabId, node.backendNodeId, NODE_TEXT_FN, [true], node.sessionId ?? null).catch(() => ({ missing: true }));
+      c.node = { start: first.missing ? null : first.text, startHash: first.hash ?? 'none', last: first.hash ?? 'none', since: Date.now() };
+    }
+  }
+  // Stall: off when a condition may turn true without the page changing (a predicate on live data, a response, a
+  // quiet/settled condition that IS about stopping), unless asked; else the DOM default.
+  const passive = conditions.some((c) => ['predicate', 'response', 'quiet', 'idle', 'settled'].includes(c.kind));
+  const stallAfter = stallMs == null ? (passive ? 0 : DEFAULT_STALL_MS) : Math.max(0, Number(stallMs) || 0);
+  const needsTracker = stallAfter > 0 || conditions.some((c) => c.kind === 'quiet' || c.kind === 'idle');
+  const tracker = stallTracker(tabId, stallAfter);
+  const fromUrl = conditions.find((c) => c.kind === 'navigated' && c.from)?.from ?? null;
+  let startUrl = fromUrl ?? url ?? (await currentUrl(tabId));
+  const sinceResponse = started - RESPONSE_LOOKBACK_MS;
+  const domConditions = conditions.filter((c) => c.kind === 'text' || c.kind === 'selector' || (c.kind === 'settled' && !c.regionRef));
+  const wantBusy = conditions.some((c) => c.kind === 'settled' && c.busy);
+  const look = lookExpression(waitId, conditions.map((c) => (domConditions.includes(c) ? c : { ...c, kind: 'none' })), { busy: wantBusy });
+  const needDom = domConditions.length > 0 || wantBusy || conditions.some((c) => c.kind === 'navigated');
+  let polls = 0;
+  let lastBusy = [];
+  const lastValues = {};
+  // The selectors a predicate names that match nothing — read when the wait ends, so "wait until #result appears"
+  // (nothing yet at the start, there at the end) is never flagged; "!querySelector('#spinner-typo')" is.
+  const warningsNow = async () => {
+    const out = [];
+    for (const c of conditions) if (c.kind === 'predicate') out.push(...(await deadSelectors(tabId, c.predicate)).map(deadSelectorWarning));
+    return out;
+  };
+  const finish = async (c, extra = {}) => {
+    const out = {
+      satisfied: !c.fail, outcome: c.fail ? 'failure' : 'success', matched: { index: c.index, kind: c.kind, name: conditionLabel(c) },
+      waitedMs: Date.now() - started, polls, ...(needsTracker ? tracker.telemetry() : {}), ...extra,
+    };
+    if (c.kind === 'predicate') {
+      const w = await warningsNow();
+      if (w.length) out.warnings = w;
+    }
+    if (c.fail) out.page = await pageSummary(tabId).catch(() => null);
+    return out;
+  };
+  const settledReady = (c, v, busyNow) => v && !v.missing && (v.changed || c.requireChange === false) && v.stableFor >= c.stableMs && (!c.busy || !busyNow.length);
+  try {
+    while (Date.now() < deadline) {
+      checkCancelled(tabId);
+      polls += 1;
+      // 1. DOM conditions, busy indicators and the URL: one evaluation.
+      let dom = null;
+      if (needDom) {
+        try { dom = await evaluate(tabId, look); } catch { dom = null; /* between documents */ }
+        if (dom && dom.error) throw codedError('bad_argument', `A condition cannot be checked: ${dom.error}. Nothing more was waited for.`);
+      }
+      if (dom) lastBusy = dom.busy ?? [];
+      if (!startUrl && dom?.url) startUrl = dom.url;
+      for (const c of conditions) {
+        let hit = null;
+        if (dom && (c.kind === 'text' || c.kind === 'selector')) {
+          const r = dom.r?.[c.index];
+          if (r && r.error) throw codedError('bad_argument', `The ${c.kind} of condition ${c.index} cannot be checked: ${r.error}. Nothing more was waited for.`);
+          if (r?.hit) {
+            const extra = {};
+            if (c.kind === 'text' && !c.gone && Number.isFinite(r.at)) extra.excerpt = await evaluate(tabId, excerptExpression(r.at, r.len), { timeoutMs: REPORT_READ_MS }).catch(() => undefined);
+            hit = extra;
+          }
+        } else if (dom && c.kind === 'settled' && !c.regionRef) {
+          const r = dom.r?.[c.index];
+          if (r && r.error) throw codedError('bad_argument', `The settled region of condition ${c.index} cannot be read: ${r.error}. Nothing more was waited for.`);
+          lastValues[c.index] = r;
+          if (settledReady(c, r, lastBusy)) {
+            const s = await evaluate(tabId, settledResultExpression(waitId, c), { timeoutMs: REPORT_READ_MS }).catch(() => null);
+            hit = { text: s?.added ?? '', textLength: s?.addedLength ?? 0, ...(s?.truncated ? { textTruncated: true } : {}), images: s?.images ?? [], changed: !!r.changed };
+          }
+        } else if (c.kind === 'settled' && c.regionRef) {
+          const node = nodes.get(c.index);
+          const r = await callInWorld(tabId, node.backendNodeId, NODE_TEXT_FN, [false], node.sessionId ?? null).catch(() => ({ missing: true }));
+          const now = Date.now();
+          if (!r.missing) {
+            if (r.hash !== c.node.last) { c.node.last = r.hash; c.node.since = now; }
+          }
+          const v = { missing: !!r.missing, changed: c.node.last !== c.node.startHash, stableFor: now - c.node.since };
+          lastValues[c.index] = v;
+          if (settledReady(c, v, lastBusy)) {
+            const end = await callInWorld(tabId, node.backendNodeId, NODE_TEXT_FN, [true], node.sessionId ?? null).catch(() => null);
+            const added = addedText(c.node.start ?? '', end?.text ?? '');
+            hit = { text: added.slice(0, 8000), textLength: added.length, ...(added.length > 8000 ? { textTruncated: true } : {}), images: [], changed: v.changed };
+          }
+        } else if (c.kind === 'navigated' && dom?.url && startUrl && dom.url !== startUrl) {
+          hit = { url: dom.url, from: startUrl };
+        }
+        if (hit) return await finish(c, hit);
+      }
+      // 2. Responses, one buffer read.
+      if (conditions.some((c) => c.kind === 'response')) {
+        const requests = await requestsSince(tabId, sinceResponse).catch(() => []);
+        for (const c of conditions) {
+          if (c.kind !== 'response') continue;
+          const r = requests.find((q) => c.match(q.url ?? ''));
+          if (r) return await finish(c, { response: r });
+        }
+      }
+      // 3. Predicates and refs — never started past the deadline.
+      for (const c of conditions) {
+        if (Date.now() >= deadline) break;
+        if (c.kind === 'predicate') {
+          try {
+            const v = await evaluateInPage(tabId, c.predicate, { timeoutMs: Math.max(500, Math.min(5_000, deadline - Date.now())) });
+            lastValues[c.index] = v;
+            if (v) return await finish(c, { value: boundedValue(v, PREDICATE_VALUE_MAX) });
+          } catch (err) {
+            if (/halted by the user/i.test(String(err?.message))) throw err;
+            lastValues[c.index] = { error: String(err?.message ?? err).slice(0, 200) };
+          }
+        } else if (c.kind === 'ref') {
+          const facts = await refFacts(tabId, nodes.get(c.index));
+          lastValues[c.index] = facts;
+          if (refStateOk(c.state, facts)) return await finish(c, { ref: c.ref, state: c.state });
+        }
+      }
+      // 4. Quiet / idle, and the stall.
+      if (needsTracker) {
+        await tracker.look();
+        const t = tracker.telemetry();
+        for (const c of conditions) {
+          if ((c.kind === 'quiet' || c.kind === 'idle') && t.quietForMs >= c.quiet && (!c.noPending || t.pendingRequests === 0)) return await finish(c);
+        }
+        if (tracker.stalled()) {
+          const w = await warningsNow();
+          throw stalledError(`any of ${conditions.length} conditions (${conditions.map(conditionLabel).join('; ')})`, {
+            waitedMs: Date.now() - started, polls, ...t,
+            hint: (w.length ? `${w.join(' ')} ` : '') + 'Take a browser_snapshot to see what the page shows instead, and add the outcome you see as a condition (fail:true for a failure).',
+          });
+        }
+      }
+      await sleep(Math.min(pollInterval(Date.now() - started, pollMs), Math.max(1, deadline - Date.now())));
+    }
+  } finally {
+    if (needsTracker) await tracker.stop();
+    if (needDom) await evaluate(tabId, `(() => { if (window.__g9Waits) delete window.__g9Waits[${JSON.stringify(waitId)}]; return true; })()`, { timeoutMs: REPORT_READ_MS }).catch(() => false);
+  }
+  const last = conditions.map((c) => {
+    const v = lastValues[c.index];
+    if (c.kind === 'settled' && v) {
+      return `${conditionLabel(c)}: ${v.missing ? 'region not found' : v.changed ? `changed, stable for ${Math.round((v.stableFor ?? 0) / 1000)} s`
+        : 'never changed since the wait began (a reply already complete before it? requireChange:false accepts a region that holds still)'}`;
+    }
+    if (c.kind === 'predicate' && v !== undefined) return `predicate: last ${JSON.stringify(boundedValue(v, 120))}`;
+    return null;
+  }).filter(Boolean);
+  const w = await warningsNow();
+  const err = new Error(
+    `Timed out after ${timeoutMs}ms waiting for any of: ${conditions.map(conditionLabel).join('; ')} (${polls} looks)` +
+      (last.length ? `; ${last.join('; ')}` : '') +
+      (wantBusy && lastBusy.length ? `; busy indicators still visible: ${lastBusy.join(', ')} — if they have nothing to do with this step, wait with busy:false` : '') + '.' +
+      (w.length ? ` ${w.join(' ')}` : ''),
+  );
+  Object.assign(err, { waitedMs: Date.now() - started, polls });
+  throw err;
+}
+
+// ─── (3.11) selectors a predicate names, and what the page shows when a wait gives up ─────────────────────────────
+
+/**
+ * The CSS selectors a predicate passes as string literals to querySelector(All), closest or matches. Pure.
+ * "document.querySelector('[data-testid=stop-button]')" → ["[data-testid=stop-button]"]
+ */
+export function selectorsIn(expression) {
+  const out = [];
+  // \x60 is the backtick, spelled out so setup/selftest.mjs's template-literal scan is not misled.
+  const re = /\b(?:querySelector(?:All)?|closest|matches)\s*\(\s*(['"\x60])((?:\\.|(?!\1)[^\\])*)\1\s*\)/g;
+  let m;
+  while ((m = re.exec(String(expression))) && out.length < 10) {
+    if (m[1] === '\x60' && m[2].includes('${')) continue;
+    const sel = m[2].replace(/\\(['"\x60\\])/g, '$1');
+    if (sel && !out.includes(sel)) out.push(sel);
+  }
+  return out;
+}
+
+/** The selectors of a predicate that match nothing in the page now (composed tree). Never throws. */
+async function deadSelectors(tabId, expression) {
+  const sels = selectorsIn(expression);
+  if (!sels.length) return [];
+  try {
+    const r = await evaluate(tabId, `(() => { ${DEEP_SOURCE} return ${JSON.stringify(sels)}.filter((s) => { try { return !g9Query(s); } catch { return false; } }); })()`);
+    return Array.isArray(r) ? r : [];
+  } catch {
+    return [];
+  }
+}
+
+export function deadSelectorWarning(sel) {
+  return `The selector ${JSON.stringify(sel)} in the predicate matches nothing on the page now: a guessed selector makes "not yet" and "never" look the same — check it with browser_inspect what:"find" or a snapshot.`;
+}
+
+/**
+ * (3.11) What the page shows now, for a wait that gave up or ended on a failure: URL, title, busy indicators, visible
+ * alerts/status lines (role=alert|status, aria-live), and the last 300 characters of its text. Isolated world.
+ */
+async function pageSummary(tabId) {
+  return evaluate(tabId, `(() => { ${DEEP_SOURCE} ${BUSY_SOURCE}
+    const alerts = [];
+    for (const r of g9Roots()) {
+      let els; try { els = r.querySelectorAll('[role="alert"],[role="status"],[aria-live="assertive"],[aria-live="polite"]'); } catch { continue; }
+      for (const el of els) { if (alerts.length >= 3) break; const t = (el.innerText || '').replace(/\\s+/g, ' ').trim(); if (t && g9Visible(el)) alerts.push(t.slice(0, 160)); }
+    }
+    const tail = g9Text().replace(/\\s+/g, ' ').trim();
+    return { url: location.href, title: document.title.slice(0, 120), busy: g9Busy(), alerts, lastText: tail.length > 300 ? '…' + tail.slice(-300) : tail };
+  })()`, { timeoutMs: REPORT_READ_MS });
+}
+
+/** One line for a message. Pure. */
+export function describePage(p) {
+  if (!p || typeof p !== 'object') return '';
+  return `The page now: ${JSON.stringify(p.title ?? '')} at ${p.url ?? '?'}` +
+    (p.busy?.length ? `; busy: ${p.busy.join(', ')}` : '; nothing looks busy') +
+    (p.alerts?.length ? `; alerts: ${p.alerts.map((a) => JSON.stringify(a)).join(', ')}` : '') +
+    (p.lastText ? `; its text ends ${JSON.stringify(p.lastText)}` : '') + '.' +
+    // (3.11) The next wait, spelled out: what the page shows is a condition the agent did not name.
+    (p.alerts?.length ? ` If that alert means the step failed, wait with failText:${JSON.stringify(p.alerts[0].slice(0, 60))}.` : '') +
+    (p.busy?.length ? ' Something is still busy: settled:"page" ends when it stops and the text holds still.' : '');
+}
+
+/** (3.11) An element's facts for a ref condition (isolated world). Never throws except on Stop. */
+async function refFacts(tabId, node) {
+  try {
+    return await callInWorld(tabId, node.backendNodeId, `function () {
+        if (!this.isConnected) return { connected: false };
+        const r = this.getBoundingClientRect();
+        const s = getComputedStyle(this);
+        const visible = r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0;
+        const disabled = !!this.disabled || this.getAttribute('aria-disabled') === 'true' || !!this.closest('fieldset[disabled]');
+        const checked = this.checked === true || this.getAttribute('aria-checked') === 'true';
+        return { connected: true, visible, disabled, checked };
+      }`, [], node.sessionId ?? null);
+  } catch (err) {
+    if (/halted by the user/i.test(String(err?.message))) throw err;
+    return { connected: false };
+  }
+}
+
+/** Does an element's facts meet a ref state? Pure. */
+export function refStateOk(state, facts) {
+  return state === 'gone' ? !facts?.connected
+    : state === 'present' ? !!facts?.connected
+      : !!facts?.connected && (
+        state === 'visible' ? facts.visible
+          : state === 'hidden' ? !facts.visible
+            : state === 'enabled' ? !facts.disabled
+              : state === 'disabled' ? facts.disabled
+                : state === 'checked' ? facts.checked
+                  : !facts.checked);
 }
 
 /**
@@ -519,32 +1105,9 @@ async function waitForRefState(tabId, ref, { state, timeoutMs, pollMs, url, stal
   while (Date.now() < deadline) {
     checkCancelled(tabId);
     polls += 1;
-    let facts = null;
-    try {
-      facts = await callInWorld(tabId, node.backendNodeId, `function () {
-          if (!this.isConnected) return { connected: false };
-          const r = this.getBoundingClientRect();
-          const s = getComputedStyle(this);
-          const visible = r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0;
-          const disabled = !!this.disabled || this.getAttribute('aria-disabled') === 'true' || !!this.closest('fieldset[disabled]');
-          const checked = this.checked === true || this.getAttribute('aria-checked') === 'true';
-          return { connected: true, visible, disabled, checked };
-        }`, [], node.sessionId ?? null);
-    } catch (err) {
-      if (/halted by the user/i.test(String(err?.message))) throw err;
-      facts = { connected: false };
-    }
+    const facts = await refFacts(tabId, node);
     last = facts;
-    const ok = state === 'gone' ? !facts?.connected
-      : state === 'present' ? !!facts?.connected
-        : !!facts?.connected && (
-          state === 'visible' ? facts.visible
-            : state === 'hidden' ? !facts.visible
-              : state === 'enabled' ? !facts.disabled
-                : state === 'disabled' ? facts.disabled
-                  : state === 'checked' ? facts.checked
-                    : !facts.checked);
-    if (ok) return { satisfied: true, ref, state, waitedMs: Date.now() - started, polls, ...tracker.telemetry() };
+    if (refStateOk(state, facts)) return { satisfied: true, ref, state, waitedMs: Date.now() - started, polls, ...tracker.telemetry() };
     if (stallMs > 0) {
       await tracker.look();
       if (tracker.stalled()) {

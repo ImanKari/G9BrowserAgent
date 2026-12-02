@@ -5,6 +5,129 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-02 — v3.11.0: the eight reports of the suggestions box after 3.10.0, answered
+
+**Why.** The owner asked for the eight reports left in the suggestions box since 3.10.0 (2026-11-17 … 12-01, all from
+claude-code agents on 3.10.0) to be done end to end — code, schemas, guides, tests — released, and the box emptied
+(done on the server first; the box itself stays, owner's decision 2026-12-02). Each item names its report.
+
+- **A wait names every way the step can end** (three reports of 2026-11-17, one asked for by the owner after watching
+  an agent sit out a 400 s wait while ChatGPT had answered "Image generation failed"; selectors guessed for a chat site
+  matched nothing, so "still busy" and "done" looked the same). `extension/tools/navigate.js` `waitAny`: `anyOf:[…]`,
+  each entry one condition — text (a "/re/flags" with flags or a regex character is a regex), selector (+gone),
+  predicate, ref + state, response, `quiet` (ms with no DOM change and no request start/end), `idle`, `settled`,
+  `navigated` — plus `name` and `fail:true`; the shorthands `failText` (a text or list) and `quietMs` beside a single
+  condition. The first that matches ends the wait; the result names `matched` {index, kind, name}. A failure ends it
+  with `satisfied:false`, `outcome:"failure"`, the `excerpt` around the text and `page` (what it shows) — a result,
+  not an error; in a batch it stops the batch with the new code `wait_failed` (a batch step and the batch now carry
+  their error's `code`). One look reads every DOM condition in ONE isolated-world evaluation, the network buffer once
+  for every response condition, each predicate bounded to 5 s a look. Stall: off when a condition may turn true
+  without the page changing (a live predicate, a response, quiet/settled), else as before. Validated before anything
+  is waited for (one kind per entry, known keys only, ≤ 12 conditions, at least one success): `bad_argument`.
+- **`settled`: a reply that finished, on any site, with no selector of that site** (same reports; the rule of `overview.md` —
+  no site in the tools). A region ("page", a CSS selector — its last match —, or a ref) whose text changed and then
+  held still for `stableMs` (default 3 s) while no busy indicator is visible anywhere in the page (a visible
+  aria-busy, role=progressbar or <progress>, a button named Stop/Cancel/Abort/توقف/لغو; `busy:false` ignores them).
+  The region's text stays in the isolated world (a hash per look crosses CDP, not the text); the result is the `text`
+  the region GAINED since the wait began (after the common prefix) and its new `images` (src, alt, size) — the answer
+  and the generated picture. Live: a streamed reply under a Stop button ended at 3.4 s (the text was stable at 2 s;
+  the button left at 3.2 s) with exactly the new words and the one new image.
+- **A predicate's guessed selectors are checked** (2026-11-17: `[data-testid=stop-button]` no longer existed).
+  `selectorsIn` finds the string literals passed to querySelector(All)/closest/matches; those matching nothing in the
+  composed tree at the start come back as `warnings`, and such a predicate stalls after 60 s of the same value on a
+  quiet page (`DEAD_SELECTOR_STALL_MS`) unless `stallMs` says otherwise.
+- **A wait that gives up says what the page shows now** (2026-11-17, item 6): every timed-out or stalled wait appends
+  the URL, title, busy indicators, visible alerts/status lines and the last 300 characters of the text — and the next
+  condition to try (an alert's text as `failText`, `settled:"page"` while something is busy).
+- **A guide topic "waiting"** (2026-11-17, docs report): every way to end, prefer the page's own state, short slices,
+  check before resending, one big upload at a time on chat sites (2026-11-17: three 2 MB PNGs at once stalled
+  ChatGPT's upload). Linked from the core (rule 7 now says "a wait names every way the step can end"), act and the
+  browser_navigate description; the act guide's wait section moved there.
+- **tools/list costs ~5,400 tokens, not ~14,200** (2026-11-20: the definitions cost every session of every agent
+  ~14,100 tokens, browser or not). `mcp/tools.js wireTools()` — `constraints-input.md` §4.4: brief tool descriptions (`BRIEFS`), a short
+  phrase per argument (`BRIEFS` or `autoBrief`, the first clause), the rare arguments of `ADVANCED` not advertised but
+  still accepted, `+N rarer arguments: guide:"tool:<name>"`; `TOOLS` keeps every word for the per-tool reference and
+  the strict argument check. `mcp/server.mjs` lists `wireTools()`. The recording and background guides name the
+  hidden fields their work needs.
+- **Stuck downloads explained; page bytes saved without the download pipeline** (two reports of 2026-11-17: Edge 157
+  in Engine 1 kept a script-started blob: `<a download>` as `name.crdownload` with every byte in it and
+  `wait_download` said only "timed out"; chat apps' generated images are blob: URLs). `wait_download` (its timeout
+  text and `err.downloads`) and `downloads` describe every unfinished download from the browser's LIVE record
+  (`downloads.status` in both platforms: `chrome.downloads.search`; Engine 2's last `Browser.downloadProgress`):
+  `state`, `paused`, `canResume`, `danger`, `error`, bytes, target, `noBytesForMs` and `stuck {cause, hint}` (failed,
+  dangerous, scanning, paused, no_target — a Save As or the automatic-downloads permission —, unfinalised, finishing,
+  stalled, receiving), and the text itself says how to take the bytes with `action:"fetch"`; a lost completion is
+  caught up from the live record. `recoverPartial:true` hands a download whose bytes all arrived but that has not
+  been finalised for 3 s to the daemon (`daemon/partial.js`, router `#finishFiles`): it copies the `.crdownload`
+  (`<target>.crdownload`, `<stem>.crdownload`, or exactly one size-matching `Unconfirmed N.crdownload` — never
+  another file's partial, never a guess) to the final name or `savePath`, verifies the copy by sha256, never
+  overwrites (" (2)"), and returns `recovery {…}`; `removePartial:true` deletes the partial only after a verified
+  copy; a dangerous or scanning file is never recovered ("Keep" is the person's). `browser_network action:"fetch"`
+  also takes an element (`ref` or `selector`, exactly one match): img/video/audio `currentSrc`/`src`/poster,
+  a/area/link `href`, object `data`, a `<canvas>` as PNG, an `<svg>`, a CSS `background-image`, the single image
+  inside a wrapper. data: URLs are decoded with no request; blob: URLs are read in G9's isolated world of the
+  element's frame — measured to work, so the 3.5 main-world fallback is now skipped at stealth and for element
+  sources (`constraints-control.md` §4.7–4.8, R4); an img whose blob: URL was revoked returns its pixels as PNG (`reencoded:true`, said so).
+  Selectors are queried in the isolated world, not through DOM node ids (a concurrent `DOM.getDocument` renumbered
+  them once in the live run and the wrong element was read). Not reproduced: a stuck download in a real Engine 1
+  Edge (the reasons are proven over the chrome stub, the recovery in the daemon suite).
+- **Per-engine capture health** (2026-11-20: the shared launched-1, three days up, stopped producing screenshots for
+  every tab — "The page renders no frames" 2×45 s — while requestAnimationFrame ran at ~43 fps; a fresh engine
+  captured the same page). A screenshot that never arrives although the page is visible and in front now carries code
+  `capture_stuck` and the page's MEASURED rAF rate (`extension/tools/capture.js`; the old sentence was never
+  measured). `daemon/capture-health.js` counts these per ENGINE: `capture:"unhealthy"` after stuck captures on 2
+  distinct tabs within 30 min, or a failed self-check — `platform-cdp probeCapture` via `EngineManager.probeCapture`:
+  a tiny page in a throw-away browser context (never a tab), plus `Browser.getVersion` and the GPU feature status;
+  headless engines only (a `hidden:true` page never captured in 10 s; ~1.3 s measured on Edge and Chrome 158). The
+  first stuck capture on a launched engine runs the self-check (a pass says "this tab, not the engine: close and
+  reopen it"); while unhealthy, a screenshot runs the self-check first and fails in seconds with `capture_broken`,
+  naming the way out (`browser_engine action:"launch" profileFrom:"<profile>"`, or the owner restarts it; never stop
+  a shared engine). A successful capture clears the mark. Engine rows (`browser_status`, `browser_engine list`) carry
+  `capture`/`captureHealth`; status adds `captureUnhealthy` and a hint. No automatic recovery: none was verifiable,
+  and the real failure was not reproduced (the bookkeeping is proven with fakes, the self-check live on Edge).
+- **Other extensions' own pages, opt-in** (2026-11-18: a node's VPN extension comes back disconnected after every
+  container restart, and its popup was "a browser-internal page that cannot be controlled"). New setting
+  `controlExtensions` (default `[]`; 32-letter ids or `"*"`, validated by name; the owner's, never an agent's). It
+  reaches the tool layer as `caller.controlExtensions` and through `EngineManager #configure`; `tools/tabs.js
+  isAttachable` allows only listed `chrome-extension://<id>` pages — never G9BrowserAgent's own (the panel holds
+  Stop/Resume), never `chrome://`. The refusal, code `extension_page`, names the id to add. **Measured 2026-12-02**
+  (headless, temp profiles, two test extensions): a launched engine's pipe drove such a page (evaluate, a trusted
+  click, a screenshot) with no extra switch on Edge 158.0.4370.45 and CfT 153.0.8010.52 (Chrome 158 measured only
+  with `--enable-unsafe-extension-debugging`, which loading the test extension needed); `chrome.debugger` (Engine
+  1) was refused — "Cannot access a chrome-extension:// URL of different extension" — everywhere except CfT with
+  `--extensions-on-chrome-urls`; `--silent-debugger-extension-api` changed nothing. `lib/cdp.js` turns that refusal
+  into the guidance (a launched engine, or the node's switch). The browser node's `g9-chromium` adds
+  `--extensions-on-chrome-urls` only while the list is non-empty (that switch also lets the node's other extensions
+  script `chrome://` pages — hence opt-in; the node's Debian Chromium was not measured). `browser_status
+  controlExtensions {allowed, inThisEngine}` comes from the new seam method `debugger.extensionTargets`. `security.md` §5 records
+  the decision.
+- **Version skew named on the failing call** (2026-12-01: `wait response:` "refused in 3.10.0" — the daemon was
+  3.10.0, the person's extension still 3.9.x, and Engine 1 runs the extension's own tool code). Every error of a call
+  relayed to an extension of another version now ends with "This tab is in the extension vX while the daemon is vY:
+  the extension ran its own (older) tool code. Reload the extension…", plus the arguments the call carried that are
+  newer than that extension (`daemon/skew.js ARGUMENTS_SINCE`, read off the released `mcp/tools.js`; `working.md`).
+  The first successful relayed call per agent connection and extension version carries a `notice`.
+- **The independent review of this release's wait code** (a read-only reviewer, before release) found and this
+  release fixed: a predicate's "dead selector" counted at the START flagged every "wait until #result appears" and
+  turned its stall on — now the selectors still matching nothing when the wait ENDS are named, and a predicate never
+  stalls unless asked; `settled:true` beside a selector or ref dropped it silently — it is now the region; a reply
+  already complete before the wait could never settle — `requireChange:false`; a busy indicator unrelated to the step
+  held `settled` to the deadline with no way out named — the timeout names `busy:false`, now advertised; a ref region
+  in an out-of-process frame read the wrong world — it is read through its own node (`callInWorld`); two waits on one
+  tab shared one state slot — a map per wait id; page reads made while reporting (summary, excerpt, cleanup) are
+  bounded to 3 s and predicates are not started past the deadline, so a wait on a stuck renderer reports instead of
+  timing out the call; `navigated` takes `from` (the URL before the click); "/home/ims" is no longer a regex; a batch
+  validates its waits' conditions before step 1 and carries delivery codes (`codeFor`); the self-test's escape scan
+  caught a regex inside a template literal in batch.js.
+
+**Tests.** `setup/extensiontest.mjs` (3.11) wait conditions: building, validation, regexes, `selectorsIn`,
+`describePage`, the look expression parses. `setup/engine2-livetest.mjs` `sectionWaitAny` (inside launch): failText
+ends at 0.8 s of a 30 s wait with the excerpt; settled waits out the Stop button and returns only the new words and
+the new image; quietMs; navigated on pushState; a dead selector's warning and stall; the page summary on a timeout; a
+batch stopped with `wait_failed` and the page's words quoted; requireChange:false and settled:true + selector; a two-kind condition refused — launch section 44/0. `savebytes` 58/0 (a blob URL, a ref, a selector, an `<a download>` blob, a canvas, a background image, data:, a revoked blob image, refusals, Engine 2's blob download by sha256, the timeout hint, no main-world globals). `extpage` 53/0 (refused unlisted with the id named; listed: snapshot, a trusted click, a screenshot, status; another id listed: refused again). `setup/unit/downloads.test.mjs` new (5); daemon 132 (capture-health bookkeeping and the router with a fake self-check, controlExtensions validation and `tabs.js`, skew, partial recovery); platform-cdp 35 (`probeCapture` live on Edge: no tab or context left); docker 6 (the conditional switch); self-test 139 (the skew notice over a real connection). `setup/unit/guides.test.mjs`:
+tools/list ≤ 6,000 tokens (measured 5,397; the full schemas 14,191), every advertised argument real with the same
+enum and default, every hidden one accepted and in the reference, every BRIEFS key real.
+
 ## 2026-11-17 — v3.10.0: every report in the suggestions box, answered
 
 **Why.** The owner asked for everything still open in the suggestions box (seven reports, 2026-11-07 … 11-16) and in the

@@ -453,6 +453,10 @@ try {
   check(lastSnap?.caller?.name === 'agent-alpha' && /^agent-\d+$/.test(lastSnap?.caller?.agentId ?? ''), 'caller { agentId, name } forwarded', JSON.stringify(lastSnap?.caller));
   check(JSON.stringify(snap.data?.tabIds) === JSON.stringify([h101, h102]), 'tabIds[] in results rewritten to handles');
   check(snap.data?.echoedArgs?.tabId === h102, 'nested tab ids in results are rewritten back too', `102 → ${snap.data?.echoedArgs?.tabId}`);
+  // (3.11) This fake extension says v2.0.0: the first relayed result names the skew, once per agent connection.
+  check(new RegExp(`extension v2\\.0\\.0 while the daemon is v${VERSION.replace(/\./g, '\\.')}`).test(snap.data?.notice ?? ''), '(3.11) a skewed extension: the first relayed result carries a notice', String(snap.data?.notice).slice(0, 90));
+  const snapAgain = await shimA.call('browser_snapshot', { tabId: h102 });
+  check(snapAgain.ok && snapAgain.data?.notice === undefined, '(3.11) and only the first one');
   const shot = await shimA.call('browser_screenshot', { tabId: h101 });
   check(shot.raw.result?.content?.some((c) => c.type === 'image' && c.mimeType === 'image/jpeg'), 'screenshots arrive as MCP image blocks');
   const unknown = await shimA.call('browser_snapshot', { tabId: 424242 });

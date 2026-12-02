@@ -126,16 +126,9 @@ part-way) are errors whose text starts with a tag such as \`[delivery: missed; h
 blindly repeat a state-changing action whose outcome is unknown — check first.
 
 ## Navigation and waiting — never sleep
-\`browser_navigate\`: goto (\`url\`, \`waitUntil\`), reload (\`hard\`), back/forward (\`steps\`), and **wait**:
-\`text\`, \`selector\`, \`predicate\` (a page expression polled until truthy), \`ref\` + \`state\`
-(visible/hidden/enabled/disabled/checked/unchecked/gone/present), \`response\` (a request the page makes, by URL
-part or /regex/), \`idle\` (DOM quiet 500 ms, no request in flight), \`gone:true\` to wait for something to
-disappear (spinners). \`timeoutMs\` up to 2 h. \`leaveWithoutAsking:true\` passes a "Leave site?" prompt.
-**Wait on the fastest correct signal**: the URL changing > a ref from a snapshot (probe once:
-\`browser_snapshot name:"…"\`, then wait on its ref) > \`response:"/api/…"\` > \`text\`/\`selector\` (they search open
-shadow roots and same-origin frames) > a predicate, last: \`document.body.innerText\` and \`querySelector\` do NOT
-see shadow roots. A text/selector/ref wait on a page that has stopped changing (no DOM change, no request, for
-\`stallMs\`, default 30 s) ends early with code "stalled" — look with a snapshot; \`stallMs:0\` waits on.
+\`browser_navigate\`: goto (\`url\`, \`waitUntil\`), reload (\`hard\`), back/forward (\`steps\`) —
+\`leaveWithoutAsking:true\` passes a "Leave site?" prompt — and **wait**. Every wait names all the ways the step
+can end, the failure included: guide "waiting".
 
 ## Dialogs
 An open alert/confirm/prompt/beforeunload freezes ITS tab: calls on it fail fast, naming the dialog, until
@@ -143,6 +136,55 @@ An open alert/confirm/prompt/beforeunload freezes ITS tab: calls on it fail fast
 
 ## Many steps in one call
 \`browser_recording action:"batch" steps:[…]\` — guide "recording".
+`),
+
+  waiting: G('Waiting and deciding well on any site', 'Name every way a step can end; fast failure; replies that finished; never sit out a deadline.', `
+# Waiting well
+
+An agent that waits on ONE guessed condition sits out the whole deadline when the site fails, shows a limit or
+has already answered in a way it did not guess. \`browser_navigate action:"wait"\` ends on the FIRST of
+several conditions and says which one.
+
+## The conditions
+\`text\` ("/re/i" in anyOf/failText is a regex) and \`selector\` (open shadow roots, same-origin frames; \`gone:true\`
+to wait for a spinner to leave) · \`ref\` + \`state\` (visible, hidden, enabled, disabled, checked, unchecked,
+gone, present) · \`response\` (a request the page makes, URL part or /regex/; one sent up to 10 s before counts) ·
+\`predicate\` (page JavaScript, polled; it does NOT see shadow roots) · \`idle\` (500 ms quiet, nothing in flight) ·
+\`quiet\` (ms with no DOM change and no request start/end) · \`navigated:true\` (the URL changed) ·
+\`settled\` ("page", a CSS selector or a ref: its text changed, then stayed the same for \`stableMs\`, default 3 s,
+while nothing looks busy anywhere in the page — a Stop/Cancel button, a progress bar, aria-busy; \`busy:false\`
+ignores those; \`requireChange:false\` also accepts a region already complete when the wait began).
+\`settled\` returns the \`text\` the region gained and its new \`images\` (src, size): a reply that finished,
+on any chat or generator, with no selector of that site. Save such an image with \`browser_network action:"fetch"\`
+\`url:"<its src>"\` \`savePath:"…"\` (a blob: too) — no download needed.
+
+## 1. Name every way it can end
+\`anyOf:[…]\`, each entry one condition plus optional \`name\` and \`fail:true\`; or the shorthand \`failText\`
+(a text or a list) and \`quietMs\` beside a single condition:
+
+    browser_navigate action:"wait" settled:"page" failText:["/went wrong|failed|limit/i"] timeoutMs:60000
+    browser_navigate action:"wait" anyOf:[{response:"/api/save", name:"saved"}, {text:"Sign in", fail:true, name:"signed out"}, {navigated:true}]
+
+The result names \`matched\` {index, kind, name}. A failure condition returns \`satisfied:false\`,
+\`outcome:"failure"\`, the \`excerpt\` around the text and \`page\` (what it shows) — a result, not an error; in a
+batch it stops the batch with code "wait_failed".
+
+## 2. Prefer the page's own state to a guess
+A busy indicator gone, a region that settled, the response the page waits on, a ref from a snapshot — before a
+selector you guessed. A predicate whose selector still matches nothing when the wait ends gets a warning naming it
+(\`warnings\`, or in the error): "not yet" and "never" look alike there. Find real names with
+\`browser_inspect what:"find"\` or a snapshot first.
+
+## 3. Short slices, then decide
+Waits of at most 60 s, read what changed, decide, wait again. A wait that runs out (or stalls) says in its
+error what the page shows now: URL, title, busy indicators, alerts, the end of its text. A text/selector/ref
+wait on a page that stopped changing ends early, code "stalled", after \`stallMs\` (default 30 s; 0 waits on —
+a server push that changes nothing until it lands). \`pollMs\` sets how often it looks. Long in-page work: a
+job (\`browser_console\` evaluate job:true) polled while you do other work.
+
+## 4. Before sending again
+Check the first send did not land (the reply, the row, the toast) — sending twice is the costly mistake.
+Uploads to chat sites: one big image at a time (several 2 MB files at once have stalled an upload).
 `),
 
   console: G('Console: reading logs and running JavaScript', 'Read and filter console output, evaluate in the page, long jobs, debugging recipes.', `
@@ -214,12 +256,22 @@ remaining difference is the client's; \`unpin\`, \`pin_status\`.
 \`watch_downloads\` BEFORE the click that starts one (each watch starts a fresh list), then \`wait_download\`
 (\`contains\`, \`timeoutMs\`) returns the finished file: name, bytes (launched engines also sha256 and the type
 sniffed from the content). \`downloads\` lists them, \`stop_downloads\` ends the watch. A download that fails
-ends the wait at once with the reason.
+ends the wait at once with the reason. One that never completes is explained: its state, \`paused\`,
+\`danger\`, bytes, \`stuck.cause\` (dangerous, scanning, paused, no_target — a Save As or "allow automatic
+downloads" prompt —, unfinalised, stalled) and \`stuck.hint\`. Unfinalised = every byte arrived but the browser
+kept the .crdownload: \`recoverPartial:true\` copies the partial to its final name (or \`savePath\`) and says so
+in \`recovery\`; \`removePartial:true\` also deletes the partial. Nothing is deleted without it.
 
-## Fetch with the browser's cookies
-\`action:"fetch" url:"…"\` (\`method\`, \`headers\`, \`body\`/\`bodyBase64\`) returns a bounded body (\`maxBytes\`,
-default 262144) — or with \`savePath\` writes it on the BROWSER's machine and returns path, size, sha256 and
-content type (up to 40 MiB). \`read_file path:"…"\` returns the bytes of a file G9BrowserAgent saved or downloaded
+## Fetch: bytes the page can reach, without the download pipeline
+\`action:"fetch" url:"…"\` (\`method\`, \`headers\`, \`body\`/\`bodyBase64\`) fetches as the page, with the browser's
+cookies; blob: and data: URLs work on the tab that made them. Or name the element instead of a URL:
+\`ref\` (an image gets one from \`browser_snapshot roles:["image"]\` or \`browser_inspect what:"find" role:"image"\`)
+or \`selector\` (one match) → an img/video/audio's source, a link's href, a canvas as PNG, an
+svg, a CSS background-image. An img whose blob: URL the page revoked comes back as its pixels in PNG
+(\`reencoded:true\`). Prefer this over clicking a page's own download link for a generated image or export.
+It returns a bounded body (\`maxBytes\`, default 262144) — or with \`savePath\` writes the file on the
+BROWSER's machine and returns path, size, sha256, content type and \`source\` (up to 40 MiB; larger: Range
+headers or a download). \`read_file path:"…"\` returns the bytes of a file G9BrowserAgent saved or downloaded
 there, base64, in chunks (\`offset\`, \`length\`) — how to get a file off a remote browser node.
 `),
 
@@ -254,6 +306,15 @@ there, base64, in chunks (\`offset\`, \`length\`) — how to get a file off a re
 - An empty console or network list on a page that was open before you attached: reload and read again.
 - A stealth context cannot read page console output (it says so).
 - \`browser_emulate\` device presets change the user agent and are refused on a stealth tab.
+
+## Screenshots that never arrive
+- A hidden, minimized or covered page renders no frames: the error names that cause; focus the tab.
+- Code \`capture_stuck\`: the page is visible and in front and still no frame came (the error says whether
+  requestAnimationFrame runs). G9BrowserAgent counts these per ENGINE; on a second tab, or when a self-check page
+  in a fresh context fails too, the engine is \`capture: "unhealthy"\` (\`browser_status\`, \`browser_engine
+  list\`) and screenshots fail with \`capture_broken\` at once. Retrying will not help: launch a fresh engine
+  (\`browser_engine action:"launch" profileFrom:"<profile>"\`) and open the page there; never stop a shared engine
+  yourself. A successful capture clears the mark.
 `),
 
   sharing: G('Sharing the browser: ownership, Stop, finishing', 'Claims and queues between agents, Stop, calls that outlive the client, and finish.', `
@@ -329,7 +390,8 @@ cookies (sign the source in once: \`warm\`, or \`handoff\` a tab of the user's b
 - \`browser_tabs action:"handoff"\` moves a tab from the user's browser into a launched browser: cookies and
   local/session storage travel (\`includeStorage\`), the PAGE RELOADS there, and in-memory state, IndexedDB and
   service workers do not. The result is a new tab handle; continue there. With \`profile\` the cookies are
-  written into that profile, so the login stays for later runs. The user's own tab is untouched.
+  written into that profile, so the login stays for later runs; a persona travels with \`proxy\` (+ \`proxyBypass\`),
+  \`locale\`, \`timezone\`, \`stealth\`, \`headless\`, \`matchViewport\`. The user's own tab is untouched.
 - \`browser_tabs action:"popout"\` (user's browser only) moves a tab into its own window without reloading it,
   unfocused unless \`focus:true\`; the result says whether the page is \`visible\`. That window must not be
   minimised; when \`visible\` is false, "focus" it.
@@ -389,7 +451,8 @@ Then make it a test:
 1. Right after stopping, \`action:"suggest"\` proposes assertions from what was observed. It adds NOTHING — you
    and the user choose, then \`action:"assert"\` (\`atStep\`, \`assertion\`: url, text, visible, value, state,
    network, console, a11y, screenshot, aria — prefer "aria" for regression). A flow with no assertion is a
-   macro, not a test.
+   macro, not a test. Each kind's fields (operator, absent, minCount/maxCount, threshold, masks, visualMode,
+   maxViolations …): guide "tool:browser_recording".
 2. \`action:"calibrate"\` once per flow: two runs on one build, the differences marked volatile.
 3. \`action:"replay"\` (\`id\`) with \`seedKnownWorld:true\` the first time. \`timing\`: "recorded" (default, the
    person's pace), "adaptive", "fast". \`dryRun:true\` only resolves elements — the cheapest rot check.
@@ -407,7 +470,9 @@ When the flow lives in the project repository, approve also writes the approval 
 
 ## Moving flows
 \`export_spec\` / \`import_spec\` move a flow as a Git-diffable FlowSpec with its approval beside it; \`export\` /
-\`import\` move bundles. \`calibrate_humanize\` fits a humanize profile from a recording's raw input.
+\`import\` move bundles. \`calibrate_humanize\` fits a humanize profile from a recording's raw input. \`update\` sets a
+flow's suite, folder, tags, startUrl and test-case ids; replay takes \`environment\` and \`urlNormalizers\` (the
+project's rules). Every field: guide "tool:browser_recording".
 `),
 
   issues: G('Capturing defects and suggestions', 'Issues with evidence, attachments and video; feedback about G9BrowserAgent itself.', `
@@ -431,8 +496,11 @@ site names, secrets or personal data. One suggestion per point, as it happens; a
   limits: G('What cannot be done', 'Browser-internal pages, native dialogs, and other hard boundaries.', `
 # Boundaries
 
-- Browser-internal pages (chrome://, edge://, the web stores, other extensions) cannot be controlled — a
-  browser rule, not a setting.
+- Browser-internal pages (chrome://, edge://, the web stores) cannot be controlled — a browser rule, not a
+  setting. Another extension's own page (chrome-extension://<id>/…) is refused (code \`extension_page\`) unless
+  the owner lists its id in settings \`controlExtensions\`; then a launched engine drives it, the user's browser
+  only when it is Chromium started with --extensions-on-chrome-urls (a G9 browser node does that). Agents cannot
+  change settings: tell the user the id the refusal names.
 - Native OS dialogs (print, basic auth, the file picker) are outside the page; upload files with
   \`browser_interact action:"upload"\`.
 - In the user's browser a background tab can be read but not clicked (guide "start").
@@ -444,6 +512,8 @@ site names, secrets or personal data. One suggestion per point, as it happens; a
   browsers (\`browser_tabs action:"restore"\` reopens your tabs, guide "sharing").
 - A daemon a service started (Windows SYSTEM, root) is not the person's: \`browser_status\` says
   \`serviceAccount\`. Edge does not run as SYSTEM, and its downloads land where the person cannot read them.
+- A result or error that says "This tab is in the extension vX while the daemon is vY" ran the extension's own
+  (older) tool code: newer arguments do not exist there. Ask the user to reload the extension; do not retry.
 `),
 };
 

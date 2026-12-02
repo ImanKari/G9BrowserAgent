@@ -29,8 +29,12 @@ import { TOOL_NAMES, unknownArguments, unknownArgumentsMessage } from '../mcp/to
 import { readGuide } from '../mcp/guides.js';
 import { handoff as runHandoff } from './handoff.js';
 import { fileInfo } from './evidence.js';
+import { recoverPartial } from './partial.js';
 import { CallLog, callContext } from './calls.js';
 import { tagCode, codeFor, codeOfMessage } from '../extension/lib/errcode.js';
+import { CaptureHealth, classifyCaptureError } from './capture-health.js';
+import { skewOf, skewText } from './skew.js';
+import { controlExtensionsOf } from './settings.js';
 
 // ------------------------------------------------------------------ pure helpers
 
@@ -397,6 +401,7 @@ export class Router {
     this.autoDetachTimer = null; // (3.8) the pending "let the person's browser go" after the last working agent left
     this.autoDetachMs = AUTO_DETACH_MS;
     this.isWatched = () => false; // (3.8) set by the daemon: is a person watching this tab's live view?
+    this.captureHealth = new CaptureHealth(); // (3.11) per-engine capture health (daemon/capture-health.js)
   }
 
   // ------------------------------------------------------------ helpers
@@ -435,7 +440,11 @@ export class Router {
    * (the person acting in the side panel) are still forwarded.
    */
   #caller(client) {
-    return client ? { agentId: client.id, name: client.name, relayed: true } : { agentId: null, name: 'g9d', relayed: true };
+    // (3.11) settings.controlExtensions travels with every call (only when set): the tool code of both
+    // engines decides with it whether another extension's page may be driven (tools/tabs.js).
+    const list = controlExtensionsOf(this.settings?.get?.());
+    const extra = list.length ? { controlExtensions: list } : {};
+    return client ? { agentId: client.id, name: client.name, relayed: true, ...extra } : { agentId: null, name: 'g9d', relayed: true, ...extra };
   }
 
   /** (3.4) The caller with the call's deadline, so a tool that retries can budget from the time left (EXT-04). */
@@ -1100,7 +1109,22 @@ export class Router {
 
     // Reads are never queued; browser_dialog is the call that unblocks a queue
     // stuck behind a dialog, so it must not wait in that queue itself.
-    let result = readOnly || tool === 'browser_dialog' ? await execute() : await this.registry.enqueue(handle, execute);
+    let result;
+    try {
+      // (3.11) A screenshot on an engine whose capture is known broken: a quick self-check first, and
+      // the answer in seconds instead of two more 45 s attempts (daemon/capture-health.js).
+      if (tool === 'browser_screenshot') await this.#captureGate(target);
+      result = readOnly || tool === 'browser_dialog' ? await execute() : await this.registry.enqueue(handle, execute);
+    } catch (err) {
+      if (tool === 'browser_screenshot' && err instanceof Error) await this.#captureFailed(target, handle, err);
+      // (3.11) Engine 1 ran the EXTENSION's tool code: an extension of another version says so in every error.
+      if (target.kind === 'extension' && err instanceof Error) this.#skewError(target.engineId, tool, args, err);
+      throw err;
+    }
+    if (tool === 'browser_screenshot' && this.captureHealth.success(target.engineId)) {
+      this.log(`[capture] ${target.engineId}: a screenshot worked again; its capture is no longer marked unhealthy`);
+    }
+    if (target.kind === 'extension') result = this.#skewNotice(client, target.engineId, result);
     result = await this.#finishFiles(tool, args, result, target.kind);
     if (written && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, written };
     if (client.currentNotice && result && typeof result === 'object' && !Array.isArray(result)) {
@@ -1115,6 +1139,98 @@ export class Router {
       return { ...result, ranOn: { tabId: handle, engine: this.registry.engineOf(handle), openedForThisReplay: true } };
     }
     return result;
+  }
+
+  // ------------------------------------------------------------ capture health (3.11)
+
+  /** How the engine with a broken capture is got out of: a fresh engine, never stopping a shared one. */
+  #captureWayOut(engineId) {
+    if (this.registry.engineKind(engineId) === 'extension') {
+      return 'Ask the person to restart that browser, or open the page in a launched engine (browser_tabs action:"open" url:"…" engine:"launched").';
+    }
+    const profile = this.engines.list?.().find((e) => e.engineId === engineId)?.profile ?? 'automation';
+    return `Launch a fresh engine (browser_engine action:"launch" profileFrom:"${profile}") and open the page there, or ask the owner to ` +
+      `restart ${engineId} — other agents may use it, so do not stop it yourself.`;
+  }
+
+  /** The error of a screenshot refused because the engine's capture is broken. */
+  #captureBrokenText(engineId) {
+    const s = this.captureHealth.state(engineId);
+    const probe = s?.probe ? (s.probe.ok === false ? ` A self-check page in a fresh browser context of this engine could not be captured either (${s.probe.error ?? 'no image'}).` : '') : '';
+    return `[code: capture_broken] The capture of ${engineId} is broken for every tab since ${s?.since ?? 'recently'} ` +
+      `(${s?.failures ?? 0} stuck capture(s) on ${s?.tabs ?? 0} tab(s)).${probe} Retrying will not help. ${this.#captureWayOut(engineId)}`;
+  }
+
+  /**
+   * Before a screenshot on an engine marked unhealthy: a launched (headless) engine gets a self-check
+   * (≤ 8 s). It passing clears the mark and the screenshot runs; failing, the call ends now. Engine 1 and
+   * headed engines cannot be checked this way: their screenshot runs as usual (a success clears the mark).
+   */
+  async #captureGate(target) {
+    const { engineId } = target;
+    if (!this.captureHealth.isUnhealthy(engineId) || target.kind === 'extension' || typeof this.engines.probeCapture !== 'function') return;
+    const probe = await this.engines.probeCapture(engineId, { timeoutMs: 8_000 }).catch((err) => ({ ok: false, ms: 0, error: String(err?.message ?? err) }));
+    if (probe?.ran === false) return;
+    if (this.captureHealth.probe(engineId, probe) === false) {
+      this.log(`[capture] ${engineId}: the self-check capture worked (${probe.ms} ms); no longer marked unhealthy`);
+      return;
+    }
+    throw Object.assign(new Error(this.#captureBrokenText(engineId)), { errorCode: 'capture_broken' });
+  }
+
+  /**
+   * A screenshot failed. A stuck capture of a visible page (code capture_stuck) is counted for the
+   * ENGINE; the first one on a headless launched engine runs the self-check at once (≤ 6 s), so the
+   * answer can say whether the engine still captures a fresh page. The error is rewritten in place.
+   */
+  async #captureFailed(target, handle, err) {
+    const { engineId } = target;
+    if (classifyCaptureError(err) !== 'stuck') return;
+    const original = String(err.message ?? '').replace(/\[code: capture_stuck\]\s*/, '');
+    const counted = this.captureHealth.failure(engineId, { tabId: handle, error: original });
+    let probe = null;
+    if (!counted.unhealthy && target.kind !== 'extension' && typeof this.engines.probeCapture === 'function') {
+      probe = await this.engines.probeCapture(engineId, { timeoutMs: 6_000 }).catch((e) => ({ ok: false, ms: 0, error: String(e?.message ?? e) }));
+      if (probe?.ran !== false) this.captureHealth.probe(engineId, probe);
+    }
+    if (this.captureHealth.isUnhealthy(engineId)) {
+      this.log(`[capture] ${engineId}: capture marked UNHEALTHY (${JSON.stringify(this.captureHealth.state(engineId))})`);
+      err.message = `${this.#captureBrokenText(engineId)} This call: ${original}`;
+      err.errorCode = 'capture_broken';
+      return;
+    }
+    if (probe?.ok === true) {
+      err.message = `${err.message} A self-check page in a fresh browser context of ${engineId} was captured in ${probe.ms} ms, so the engine ` +
+        'still captures: this tab is the problem. Close it and open the page again (browser_tabs action:"close", then action:"open").';
+      return;
+    }
+    err.message = `${err.message} This is the first such failure on ${engineId}${probe?.why ? ` (no self-check: ${probe.why})` : ''}; ` +
+      'one more tab failing the same way marks the whole engine\'s capture broken (browser_status shows it).';
+  }
+
+  // ------------------------------------------------------------ version skew (3.11)
+
+  #skewOf(engineId) {
+    return skewOf(this.registry.getClient(engineId)?.version ?? null, this.version);
+  }
+
+  /** Every error of a call relayed to an extension of another version names the skew (daemon/skew.js). */
+  #skewError(engineId, tool, args, err) {
+    const skew = this.#skewOf(engineId);
+    if (!skew || /This tab is in the extension v/.test(err.message)) return;
+    err.message = `${err.message} — ${skewText(skew, { tool, args })}`;
+    err.versionSkew = { extension: skew.extension, daemon: skew.daemon };
+  }
+
+  /** The first successful relayed call per agent connection and extension version carries a notice. */
+  #skewNotice(client, engineId, result) {
+    const skew = this.#skewOf(engineId);
+    if (!skew || !client || !result || typeof result !== 'object' || Array.isArray(result)) return result;
+    client.skewNoticed ??= new Set();
+    const key = `${engineId}@${skew.extension}`;
+    if (client.skewNoticed.has(key)) return result;
+    client.skewNoticed.add(key);
+    return { ...result, notice: skewText(skew) };
   }
 
   /**
@@ -1164,6 +1280,15 @@ export class Router {
           dataBase64: thumbnail.dataBase64, format: thumbnail.format ?? 'jpeg', imageFormat: result.format,
         } : {}),
       };
+    }
+    // (3.11) wait_download recoverPartial: a download whose bytes all arrived but that the browser
+    // never finalised — copy its partial to the final name (or savePath), here on the browser's machine.
+    if (tool === 'browser_network' && args.action === 'wait_download' && result.recover && typeof result.recover === 'object') {
+      const { recover, recoverNote, ...rest } = result;
+      const recovery = await recoverPartial({ ...recover, savePath: recover.savePath ? resolveSavePath(recover.savePath, home) : null })
+        .catch((err) => ({ recovered: false, reason: String(err?.message ?? err), partialRemoved: false }));
+      if (recovery.path) await fsp.realpath(recovery.path).then((r) => this.seenFiles.add(r), () => {});
+      return { ...rest, recovery, ...(recovery.recovered ? { note: recoverNote } : {}) };
     }
     if (tool === 'browser_network' && engineKind === 'extension' && (args.action === 'wait_download' || args.action === 'downloads')) {
       const addDisk = async (item) => {
@@ -2207,7 +2332,18 @@ export class Router {
       const holders = this.registry.leaseHolders?.(e.engineId) ?? [];
       return holders.length ? { ...e, leasedBy: holders } : e;
     });
-    return [...ext, ...parked, ...launched];
+    // (3.11) Capture health per engine (daemon/capture-health.js): `capture: "unhealthy"` with since,
+    // failures, tabs, the last error and the self-check; "suspect" after one stuck capture.
+    return [...ext, ...parked, ...launched].map((row) => {
+      const health = this.captureHealth.state(row.engineId);
+      if (!health) return row;
+      const { capture, ...detail } = health;
+      return {
+        ...row,
+        capture,
+        captureHealth: { ...detail, ...(capture === 'unhealthy' ? { note: `Screenshots in this engine fail for every tab; retrying will not help. ${this.#captureWayOut(row.engineId)}` } : {}) },
+      };
+    });
   }
 
   // ------------------------------------------------------------ browser_status
@@ -2287,6 +2423,9 @@ export class Router {
     const engines = this.engineRows();
     const extConnected = engines.some((e) => e.kind === 'extension' && !e.reconnecting);
     const skew = engines.find((e) => e.versionMismatch)?.versionMismatch;
+    // (3.11) Engines whose capture is broken for every tab (daemon/capture-health.js).
+    const captureUnhealthy = engines.filter((e) => e.capture === 'unhealthy')
+      .map((e) => ({ engineId: e.engineId, since: e.captureHealth?.since ?? null, failures: e.captureHealth?.failures ?? 0, lastError: e.captureHealth?.lastError ?? null, note: e.captureHealth?.note }));
     const g = this.registry.global;
     const me = this.registry.getClient(client.id);
 
@@ -2335,9 +2474,15 @@ export class Router {
       ...(skew ? { versionMismatch: skew } : {}),
       ...(this.hostWatch?.warnings().length ? { hostWarnings: this.hostWatch.warnings() } : {}),
       load: this.#load(),
+      ...(captureUnhealthy.length ? { captureUnhealthy } : {}),
+      // (3.11) Other extensions' pages agents may drive (settings.controlExtensions), and what this engine sees of them.
+      ...(controlExtensionsOf(settings).length ? { controlExtensions: controlExtensionsStatus(controlExtensionsOf(settings), engineStatus) } : {}),
     };
     if (status.hostWarnings) client.hostSeen = this.hostWatch.generation; // seen here: not repeated on the next result
     status.hint = statusHint(status, { engineStatus, g, me });
+    delete status.extensionPages; // shown inside controlExtensions
+    const mine = captureUnhealthy.find((e) => e.engineId === engineId);
+    if (mine && !g.halted && !me?.halted) status.hint = `${status.hint} Screenshots in ${engineId} are broken for every tab since ${mine.since}: ${mine.note}`;
     return status;
   }
 
@@ -2450,6 +2595,22 @@ export function pickStatusTarget(status) {
   }
   if (Number.isInteger(status.currentTabId)) return status.currentTabId;
   return null;
+}
+
+/**
+ * (3.11) browser_status `controlExtensions`: the ids the settings allow, and what the reporting engine
+ * sees of each (its pages and worker running now — tools/index.js extensionPages). Not seen is not
+ * "not installed": an extension's service worker stops when idle.
+ */
+function controlExtensionsStatus(allowed, engineStatus) {
+  const seen = Array.isArray(engineStatus?.extensionPages) ? engineStatus.extensionPages : null;
+  return {
+    allowed,
+    ...(seen ? { inThisEngine: seen } : {}),
+    note: 'Agents may drive the pages of these extensions (chrome-extension://<id>/…). A launched engine can; the person\'s browser ' +
+      'only where Chromium lets an extension attach there (Chromium started with --extensions-on-chrome-urls — a G9 browser node does ' +
+      'this when the list is set; branded Chrome and Edge refuse). Not seen running is not "not installed": an idle extension\'s worker stops.',
+  };
 }
 
 function statusHint(status, { engineStatus, g, me }) {

@@ -25,7 +25,7 @@ import * as interact from './interact.js';
 import * as nav from './navigate.js';
 import { snapshot, find, nameLabel } from './snapshot.js';
 import { lookupRef } from './target.js';
-import { codedError } from '../lib/errcode.js';
+import { codedError, codeFor } from '../lib/errcode.js';
 
 export const MAX_STEPS = 200;
 const INTERACT = new Set(['click', 'double_click', 'right_click', 'hover', 'type', 'key', 'select', 'scroll']);
@@ -63,6 +63,15 @@ export function validateSteps(steps) {
       throw new Error(`${at}: ${step.action} needs a ref, role (+ name), or selector.`);
     }
     if (step.saveAs != null && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(step.saveAs))) throw new Error(`${at}: saveAs must be an identifier.`);
+    // (3.11) A wait's several conditions are checked here too, before step 1 acts.
+    if (step.action === 'wait' && (step.anyOf != null || step.failText != null || step.quietMs != null || (step.settled != null && step.settled !== false) || step.navigated === true)) {
+      try {
+        nav.buildConditions(step);
+      } catch (err) {
+        const why = String(err?.message ?? err).replace(/^\[code: [a-z_]+\]\s*/, '');
+        throw codedError('bad_argument', at + ': ' + why);
+      }
+    }
   });
 }
 
@@ -139,8 +148,16 @@ async function runOne(tabId, step, ctx) {
     case 'wait': {
       const r = await nav.waitFor(tabId, { ...step, url: await pageUrl(tabId) });
       out.waitedMs = r.waitedMs ?? r.quietForMs ?? null;
-      if (r.value !== undefined) out.value = r.value;
-      if (step.saveAs && r.value !== undefined) vars[step.saveAs] = typeof r.value === 'string' ? r.value : JSON.stringify(r.value);
+      if (r.matched) out.matched = r.matched;
+      // (3.11) A failure condition (anyOf fail:true, failText) ended the wait: the batch stops there, like any failure.
+      if (r.outcome === 'failure') {
+        throw codedError('wait_failed', `The wait ended on a failure condition: ${r.matched?.name ?? 'fail'}` +
+          (r.excerpt ? ` — the page says ${JSON.stringify(r.excerpt)}` : '') + '.');
+      }
+      // (3.11) A settled region gives its new text (a reply) as the value.
+      const value = r.value !== undefined ? r.value : (r.text !== undefined ? r.text : undefined);
+      if (value !== undefined) out.value = value;
+      if (step.saveAs && value !== undefined) vars[step.saveAs] = typeof value === 'string' ? value : JSON.stringify(value);
       return out;
     }
     case 'evaluate': {
@@ -222,10 +239,12 @@ export async function runBatch(tabId, { steps, humanize, variables = {}, continu
       results.push({ i: i + 1, action: step.action, ok: true, ms: Date.now() - t0, ...out });
     } catch (err) {
       const message = String(err?.message ?? err);
-      results.push({ i: i + 1, action: step.action, ok: false, ms: Date.now() - t0, error: message.slice(0, 600) });
+      // (3.11) The error's code travels with the step (wait_failed, not_found, stalled …): agents branch on it.
+      const code = codeFor(err);
+      results.push({ i: i + 1, action: step.action, ok: false, ms: Date.now() - t0, error: message.slice(0, 600), ...(code ? { code } : {}) });
       if (continueOnError) continue;
       return {
-        ok: false, steps: results, completed: i, total: steps.length, failedAt: i + 1, error: message,
+        ok: false, steps: results, completed: i, total: steps.length, failedAt: i + 1, error: message, ...(code ? { code } : {}),
         ...(typeof err?.delivery === 'string' ? { delivery: err.delivery } : {}),
         excerpt: await excerptFor(tabId, step, err, caller),
         ...(Object.keys(vars).length ? { vars: Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, bounded(v)])) } : {}),

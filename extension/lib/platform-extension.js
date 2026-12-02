@@ -87,6 +87,18 @@ const debuggerApi = {
     return targets.filter((t) => t.tabId != null).map((t) => ({ tabId: t.tabId, attached: !!t.attached }));
   },
 
+  /**
+   * (3.11) Pages and workers of OTHER extensions this browser runs now (browser_status controlExtensions).
+   * chrome.debugger.getTargets lists them with their URL; nothing is attached. Never this extension's own.
+   */
+  async extensionTargets() {
+    const self = /^chrome-extension:\/\/([a-p]{32})/.exec(api()?.runtime?.getURL?.('') ?? '')?.[1] ?? null;
+    const targets = await api().debugger.getTargets();
+    return targets.map((t) => ({ ...t, extensionId: /^chrome-extension:\/\/([a-p]{32})/.exec(t.url ?? '')?.[1] ?? null }))
+      .filter((t) => t.extensionId && t.extensionId !== self)
+      .map((t) => ({ extensionId: t.extensionId, type: t.type, url: t.url, title: t.title ?? '' }));
+  },
+
   /** Adds a listener. Returns an unsubscribe function (a superset of the contract). */
   onEvent(fn) {
     const listener = (source, method, params) => {
@@ -668,6 +680,9 @@ function toEvent(item, meta) {
     totalBytes: item.totalBytes > 0 ? item.totalBytes : (item.fileSize ?? 0),
     ...(item.error ? { error: item.error } : {}),
     ...(item.mime ? { mime: item.mime } : {}),
+    // (3.11) Why an unfinished download waits: the browser's own reason fields.
+    ...(state === 'in_progress' || item.paused ? { paused: !!item.paused, canResume: !!item.canResume } : {}),
+    ...(item.danger && item.danger !== 'safe' ? { danger: item.danger } : {}),
     startedAt: meta.startedAt,
     ...(item.endTime ? { endedAt: Date.parse(item.endTime) || Date.now() } : state !== 'in_progress' ? { endedAt: Date.now() } : {}),
     attribution: meta.attribution,
@@ -783,6 +798,31 @@ const downloads = {
   onEvent(fn) {
     downloadListeners.add(fn);
     return () => downloadListeners.delete(fn);
+  },
+  /**
+   * (3.11) The browser's LIVE record of a download, for one that has not completed: state, paused,
+   * canResume, danger, error, bytes and the target path (`chrome.downloads.search`). onChanged
+   * carries no byte counts, so the stored event alone cannot tell a stalled download from a
+   * receiving one, nor one whose bytes all arrived but that the browser never finalised.
+   */
+  async status(evt) {
+    if (!downloads.available || evt?.id == null) return null;
+    const [item] = await api().downloads.search({ id: Number(evt.id) }).catch(() => []);
+    if (!item) return null;
+    return {
+      state: stateOf(item),
+      receivedBytes: item.bytesReceived ?? 0,
+      totalBytes: item.totalBytes > 0 ? item.totalBytes : 0,
+      path: item.filename || null,
+      filename: item.filename ? item.filename.split(/[\\/]/).pop() : null,
+      paused: !!item.paused,
+      canResume: !!item.canResume,
+      danger: item.danger ?? null,
+      ...(item.error ? { error: item.error } : {}),
+      ...(item.exists === false ? { exists: false } : {}),
+      ...(item.estimatedEndTime ? { estimatedEndTime: item.estimatedEndTime } : {}),
+      ...(item.endTime ? { endedAt: Date.parse(item.endTime) || Date.now() } : {}),
+    };
   },
   /**
    * What the browser knows about the file: its own record, not the bytes. An

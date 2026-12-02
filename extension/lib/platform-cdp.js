@@ -233,6 +233,8 @@ const HIDDEN_PAGE_SUBTYPES = new Set(['prerender', 'portal']);
 function isTabTarget(engine, info) {
   if (!info || info.type !== 'page') return false;
   if (isImageTarget(engine, info)) return false;
+  // (3.11) The capture self-check's throw-away page (probeCapture) is never a tab.
+  if (info.browserContextId && engine.probeContexts?.has(info.browserContextId)) return false;
   if (info.subtype && HIDDEN_PAGE_SUBTYPES.has(info.subtype)) return false;
   // A DevTools window on a headed engine is a 'page' target too, and not one anybody tests.
   return !String(info.url ?? '').startsWith('devtools://');
@@ -831,6 +833,60 @@ export function tabsOf(engineId) {
   return engine ? [...engine.pageTabs.values()] : [];
 }
 
+/**
+ * (3.11) The capture self-check (daemon/capture-health.js): can this ENGINE still produce a screenshot
+ * at all? A tiny page in a fresh, throw-away browser context (no cookies, never a tab, closed after),
+ * captured with a short deadline. Measured on headless Edge and Chrome 158 (2026-12-02): about 1.3 s in
+ * all, the capture itself 0.7–0.8 s. The page must NOT be created hidden: a `hidden:true` target reports
+ * visibilityState "hidden" and its capture never returned in 10 s (same measurement) — a probe that
+ * always fails. So it is only run on a headless engine, where a new window shows nowhere.
+ * Also asks the browser process two cheap questions (Browser.getVersion, the GPU's feature status),
+ * each bounded, so the answer says whether the browser itself still answers.
+ * → { ok, ms, error?, browserAnswers, gpu? }
+ */
+export async function probeCapture(engineId, { timeoutMs = 8_000 } = {}) {
+  const engine = engines.get(engineId);
+  if (!engine || engine.closed) throw new Error(`No launched engine "${engineId}".`);
+  const { conn } = engine;
+  const started = Date.now();
+  const left = () => Math.max(1_000, timeoutMs - (Date.now() - started));
+  const out = { ok: false, ms: 0 };
+  out.browserAnswers = await conn.send('Browser.getVersion', {}, null, { timeoutMs: 3_000 }).then(() => true, () => false);
+  const gpu = await conn.send('SystemInfo.getInfo', {}, null, { timeoutMs: 3_000 }).catch(() => null);
+  const status = gpu?.gpu?.featureStatus;
+  if (status) out.gpu = { compositing: status.gpu_compositing ?? null, rasterization: status.rasterization ?? null };
+  else out.gpu = { answered: false };
+  engine.probeContexts ??= new Set();
+  let browserContextId = null;
+  let targetId = null;
+  try {
+    ({ browserContextId } = await conn.send('Target.createBrowserContext', { disposeOnDetach: true }, null, { timeoutMs: left() }));
+    engine.probeContexts.add(browserContextId);
+    ({ targetId } = await conn.send('Target.createTarget', {
+      url: 'data:text/html,<body style="margin:0;background:%23e33"><b>g9 capture check</b></body>', browserContextId, background: true,
+    }, null, { timeoutMs: left() }));
+    const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true }, null, { timeoutMs: left() });
+    for (let i = 0; i < 40; i++) {
+      const state = await conn.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId, { timeoutMs: left() });
+      if (state?.result?.value === 'complete') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const shot = await conn.send('Page.captureScreenshot', { format: 'jpeg', quality: 30 }, sessionId, { timeoutMs: left() });
+    out.ok = typeof shot?.data === 'string' && shot.data.length > 0;
+    if (!out.ok) out.error = 'the capture answered without an image';
+  } catch (err) {
+    out.error = String(err?.message ?? err).slice(0, 300);
+  } finally {
+    out.ms = Date.now() - started;
+    if (targetId) await conn.send('Target.closeTarget', { targetId }, null, { timeoutMs: 3_000 }).catch(() => {});
+    if (browserContextId) {
+      await conn.send('Target.disposeBrowserContext', { browserContextId }, null, { timeoutMs: 3_000 }).catch(() => {});
+      engine.probeContexts.delete(browserContextId);
+    }
+  }
+  return out;
+}
+
 function waitForSession(engine, targetId, timeoutMs) {
   const tabId = engine.pageTabs.get(targetId);
   if (tabId != null && tabsById.get(tabId)?.sessionId) return Promise.resolve(true);
@@ -1013,6 +1069,19 @@ const debuggerApi = {
 
   async getTargets() {
     return liveTabs().map((t) => ({ tabId: t.tabId, attached: !!t.sessionId }));
+  },
+
+  /**
+   * (3.11) Pages and workers of extensions in the engine of `tabId` (else the default engine), from the
+   * browser's own target list (browser_status controlExtensions). Nothing is attached.
+   */
+  async extensionTargets({ tabId = null } = {}) {
+    const engine = (tabId != null ? engines.get(tabsById.get(tabId)?.engineId) : null) ?? defaultEngine();
+    if (!engine?.conn) return [];
+    const res = await engine.conn.send('Target.getTargets', {}, null, { timeoutMs: 3_000 });
+    return (res?.targetInfos ?? [])
+      .map((t) => ({ extensionId: /^chrome-extension:\/\/([a-p]{32})/.exec(t.url ?? '')?.[1] ?? null, type: t.type, url: t.url, title: t.title ?? '' }))
+      .filter((t) => t.extensionId);
   },
 
   onEvent(fn) {
@@ -1717,6 +1786,9 @@ function onDownloadProgress(engine, params) {
   evt.totalBytes = params.totalBytes || evt.totalBytes;
   evt.state = DOWNLOAD_STATE[params.state] ?? evt.state;
   if (params.filePath) evt.path = params.filePath;
+  // (3.11) What the browser last said, verbatim, for a download that does not complete: CDP gives
+  // no paused/danger reason, so the last event and its time are the evidence.
+  evt.progress = { state: params.state ?? null, receivedBytes: evt.receivedBytes, totalBytes: evt.totalBytes, at: Date.now() };
   if (evt.state !== 'in_progress') {
     evt.endedAt = Date.now();
     engine.downloads.byGuid.delete(params.guid);
@@ -1772,6 +1844,19 @@ const downloads = {
   onEvent(fn) {
     listeners.download.add(fn);
     return () => listeners.download.delete(fn);
+  },
+
+  /**
+   * (3.11) The live record of a download still running (Browser.downloadProgress keeps it current);
+   * null once it ended — its final event already said so.
+   */
+  async status(evt) {
+    if (evt?.id == null) return null;
+    for (const engine of engines.values()) {
+      const live = engine.downloads?.byGuid.get(evt.id);
+      if (live) return { state: live.state, receivedBytes: live.receivedBytes, totalBytes: live.totalBytes, path: live.path, filename: live.filename, ...(live.progress ? { progress: { ...live.progress } } : {}) };
+    }
+    return null;
   },
 
   /**

@@ -76,7 +76,9 @@ navigation: every evaluation carries a guard (`__g9world` token) instead of trus
 one transparent retry. `browser_console action:"evaluate"` is the one deliberate main-world call — the
 agent is asking about the page's own JavaScript. Measured after the whole live suites: no `__g9*` or
 binding names in the main world (Engine 1: 1233 own-property names unchanged after recording + replay;
-Engine 2: 0 names beyond a pristine window). The cursor is never drawn in the page either (D9).
+Engine 2: 0 names beyond a pristine window). The cursor is never drawn in the page either (D9). Two more
+agent-asked reads use the page's world: a wait `predicate`, and (3.5) a blob: URL fetch G9's world could not read —
+(3.11) never at stealth and never for an element's source, read in its own frame's isolated world (measured to work).
 
 ## 4.8 Stealth levels, and the Runtime rule
 

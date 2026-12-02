@@ -106,11 +106,20 @@ not be broken.
   `wait` also takes `predicate` (a main-world expression, polled until truthy; the final value comes
   back) and `ref`+`state` (visible/hidden/enabled/disabled/checked/unchecked/gone/present, in G9's
   world), up to 2 h, polling every 250 ms, then 1 s after 10 s, 2 s after 5 min; a cancelled call stops
-  the wait at its next look.
+  the wait at its next look. (3.11) `waitFor` routes `anyOf`/`failText`/`quietMs`/`settled`/`navigated`
+  to `waitAny`: conditions validated first (`buildConditions`, ≤ 12, one kind each, `bad_argument`), every
+  DOM condition read in ONE isolated-world look (`lookExpression`; per-wait state in
+  `window.__g9Waits[id]`), the network buffer once per look, predicates bounded to 5 s and not started past
+  the deadline; `settled` = a region's text changed then held `stableMs` (3 s) with no busy indicator
+  (`BUSY_SOURCE`), hashed page-side, returning only the text and images it GAINED. A timed-out or stalled
+  wait appends `describePage` (bounded 3 s reads); a predicate's selectors matching nothing at the END
+  come back as `warnings`. Guide topic `waiting`.
 - **`tools/capture.js`** — screenshots; at human/stealth an element is brought in with the wheel and
   clipped inside the viewport (no `captureBeyondViewport` resize, no `scrollIntoView`); full page
   refused at stealth when taller than the viewport, taken with a `pageSaw` note at human; results carry
   `pointer`; a capture over 10 s gets a cause (hidden, background, behind another tab, minimized).
+  (3.11) A frame that never arrives on a visible, front page: code `capture_stuck` with the page's
+  measured rAF rate; the daemon counts them per engine (`daemon/capture-health.js`).
 - **`tools/observe.js`** — console/network ring buffers (500 console entries, 400 requests, 512 KB per
   text body, 8 MB of bodies per HAR, 4 000 characters per console entry at write time), cleared before
   every navigation; on quota rejection the buffer keeps its newest quarter and says so. At stealth
@@ -122,7 +131,10 @@ not be broken.
   disk (size, sha256, magic bytes, sniffed type, `source:'disk'`). `verified:false` with the reason
   when nothing could be checked; `watch_downloads` starts a fresh list. (3.4) For Engine 1 the daemon
   reads the file at the browser's final path and adds `path`, `sha256` and `file` (`source:'disk
-  (daemon)'`) when it can.
+  (daemon)'`) when it can. (3.11) Unfinished downloads are described from the browser's live record
+  (`downloads.status`: state, bytes, `noBytesForMs`, `stuck {cause, hint}`); `recoverPartial` hands a
+  complete-but-unfinalised `.crdownload` to the daemon (`daemon/partial.js`: verified copy, never
+  overwrites, never another file's partial); `removePartial` deletes it only after that copy.
 - **`tools/jobs.js`** (3.4) — `evaluate job:true`: the job lives in the PAGE (`window.__g9jobs[id]`:
   state, progress, bounded value), so it survives its caller, a new MCP session and a worker restart,
   not a navigation (`state:"lost"`). `__g9job.progress(fraction, note)`, `__g9job.signal` (aborted by
@@ -130,7 +142,10 @@ not be broken.
   for stealth runs).
 - **`tools/fetch.js`** (3.4) — `network fetch` from G9's isolated world (universal access: the
   browser's cookies for the URL, no CORS refusal for the read), ≤ 40 MiB; the bytes go to the daemon
-  (router `#finishFiles`), which hashes them and writes `savePath` or bounds the body.
+  (router `#finishFiles`), which hashes them and writes `savePath` or bounds the body. (3.11) Also by
+  element (`ref`/`selector`, one match): media src, href, a canvas as PNG, an svg, a CSS
+  background-image; data: decoded locally, blob: read in the element frame's isolated world (no
+  main-world fallback for element sources or at stealth); a revoked blob image returns its pixels.
 - **`tools/batch.js`** (3.4) — `recording batch`: up to 200 steps validated before any runs, run in
   the engine (navigate, input by ref or role+name with `nth`, wait, evaluate, extract, `saveAs` →
   `{{name}}`), a compact line per step, stop at the first failure with an excerpt (the same-role

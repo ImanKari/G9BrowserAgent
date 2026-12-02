@@ -118,6 +118,10 @@ await test('the desktop\'s Chromium loads the G9BrowserAgent extension without t
   assert.match(dockerfile, /> \/opt\/g9\/extension\.build/, 'the image records a hash of the extension files');
   assert.match(s, /"exit_type":"Crashed"\/"exit_type":"Normal"/, 'a killed container does not ask to restore pages');
   assert.match(s, /\$\{CHROME_CLI\}/, 'the operator can still add switches');
+  // (3.11) Other extensions' pages: the switch only when settings.controlExtensions lists something.
+  assert.match(s, /EXTRA\+=\(--extensions-on-chrome-urls\)/, 'the switch is added from a condition, not always');
+  assert.match(s, /controlExtensions/, 'the condition is the daemon setting');
+  assert.doesNotMatch(s.replace(/^#.*$/gm, ''), /^\s*--extensions-on-chrome-urls\s*\\?$/m, 'never a fixed switch');
   // (3.5) Without ~/Downloads Chromium drops every download silently (field report).
   assert.match(s, /mkdir -p "\$\{HOME:-\/config\}\/Downloads"/, 'the download folder exists before the browser starts');
   assert.ok(s.indexOf('/Downloads"') < s.indexOf('exec wrapped-chromium'), 'created before the browser starts');

@@ -115,6 +115,22 @@ action:"open"` opens in the desktop's Chromium, where you can watch.
   G9BrowserAgent saved or saw downloaded), and uploads with `browser_interact action:"upload"
   fileData` or `fileUrls` — no `docker cp`.
 
+- **Another extension's own page — a VPN that must be switched on after a restart** (3.11). Install the
+  extension in the node's Chromium, then list its id (the 32 letters `chrome://extensions` shows) in
+  `data/browserN/g9/settings.json`: `"controlExtensions": ["<id>"]`, and restart the node. Agents can then
+  open `chrome-extension://<id>/…` and snapshot, click and screenshot it like any page. Why the restart:
+  the G9 extension may drive another extension's page only when Chromium starts with
+  `--extensions-on-chrome-urls`, and `g9-chromium` adds that switch only while the list is non-empty (the
+  daemon reads the list at its start too). Measured on Chrome for Testing 153, a Chromium build: without
+  the switch `chrome.debugger` refuses ("Cannot access a chrome-extension:// URL of different extension"),
+  with it the page was read and clicked; branded Chrome and Edge refuse even with it. The node's own Debian
+  Chromium has not been measured. The switch also lets the node's OTHER extensions script `chrome://` and
+  extension pages, which is why it is opt-in: install only extensions you trust on a node that has it.
+  Not listed, or on a browser that refuses, the refusal (code `extension_page`) says which of the two.
+  Engine 2 needs no switch for a listed extension in its profile: a launched engine drove such a page on
+  Edge 158 and Chrome for Testing 153 with nothing added (Chrome 158 was measured only with the switch
+  that loaded the test extension).
+
 | Task | How |
 |---|---|
 | Logs | `docker logs g9-browser-1` (the daemon and the MCP endpoint log there) |

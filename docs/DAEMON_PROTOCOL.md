@@ -152,6 +152,14 @@ receives `{type:'halt', halted:true}` right after the welcome.
 `caller` is optional; the shim adds `caller.name` from the MCP `clientInfo` and the daemon uses it as
 the agent's display name ("agent-2 (cursor)"). Engines do not make calls.
 
+***(3.11)*** A call the daemon relays to an engine carries `caller {agentId, name, relayed:true,
+deadlineAt, controlExtensions?}`: `controlExtensions` is `settings.controlExtensions` when non-empty; the
+tool code of both engines takes it as the list of other extensions whose pages may be driven (absent =
+none). A call relayed to an extension whose version differs from the daemon's gets the skew named in
+every error ("This tab is in the extension v… while the daemon is v…", plus the arguments newer than the
+extension, `daemon/skew.js ARGUMENTS_SINCE`) and, on the first success per agent connection and
+extension version, a `notice` with the same text.
+
 An input action that failed with a delivery state (`browser_interact`: `"not-delivered"`, `"missed"`,
 `"partial"`) carries it twice: its `error` text starts with a tag — `[delivery: missed; hit <div#veil>] …`,
 `[delivery: not-delivered; tab hidden] …`, `[delivery: partial; 3 of 12 input events sent; tab hidden] …`
@@ -165,7 +173,7 @@ An input action that failed with a delivery state (`browser_interact`: `"not-del
 ***(3.6)*** Every error an agent can act on carries a **code** (`extension/lib/errcode.js`
 `ERROR_CODES`: `not_found`, `ambiguous`, `bad_argument`, `unknown_argument`, `no_snapshot`,
 `stale_ref`, `not_delivered`, `tab_hidden`, `missed`, `partial`, `not_verified`, `navigated`,
-`dialog`, `timeout`, `stalled`, `halted`, `owned`): a `[code: …]` tag in the text, after any `[delivery: …]` /
+`dialog`, `timeout`, `stalled`, (3.11) `capture_stuck`, `capture_broken`, `extension_page`, `halted`, `owned`): a `[code: …]` tag in the text, after any `[delivery: …]` /
 `[recovered]` tag, and a `code` field in the result. An engine's `ok:false` result carries `code` the
 same way, and the daemon passes it on.
 
@@ -277,6 +285,11 @@ next?, bytesBase64}`, chunks up to 8 MiB (4 MiB by default), and only for files 
   `tabId` (a mismatched build) and reported another tab does the daemon withhold that tab's `health`
   (`null`, with a `healthNote`) rather than show it as this one's. An unknown `tabId`/`session` is
   reported as `targetError`, never replaced silently by another tab.
+  ***(3.11)*** Every `engines[]` row may carry `capture: "suspect"|"unhealthy"` and `captureHealth {since?,
+  failures, tabs, lastError, lastAt, probe?, note?}` (daemon/capture-health.js); the status adds
+  `captureUnhealthy [{engineId, since, failures, lastError, note}]` and, when `settings.controlExtensions`
+  is set, `controlExtensions {allowed, inThisEngine?: [{id, running, targets:[{type, url, title?}]}], note}`
+  (the engine's own status reports `extensionPages`, folded in here).
 * `browser_engine` — launch/list/stop/context/versions/warm on launched engines (EngineManager).
   ***(as built)*** Results: `list` → `{engines}` (the rows above); `launch` → `EngineInfo`; `stop` →
   `{stopped, closedOthersTabs?}`; `context {engineId?, proxy, proxyBypass, locale, timezone, humanize,

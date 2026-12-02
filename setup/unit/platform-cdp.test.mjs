@@ -1033,6 +1033,43 @@ await test('live: headless Edge — createTab opens every page of a fresh contex
 });
 
 /**
+ * (3.11) The capture self-check (daemon/capture-health.js) against a real browser: a tiny page in a
+ * throw-away context is captured, it never becomes a tab, and nothing of it is left behind.
+ */
+await test('live: headless Edge — probeCapture captures a throw-away page that is never a tab and leaves nothing behind', async () => {
+  if (process.env.G9_UNIT_NO_BROWSER === '1') skip('G9_UNIT_NO_BROWSER=1');
+  const { launchBrowser } = await import('../../engine/launch.js');
+  let h;
+  try {
+    h = await launchBrowser({ browser: 'edge' });
+  } catch (err) {
+    if (/No edge browser was found|not installed/i.test(String(err?.message))) skip(err.message.split('\n')[0]);
+    throw err;
+  }
+  try {
+    await cdp.registerEngine('probe', h.conn, { headless: true });
+    const before = cdp.tabsOf('probe').length;
+    const contextsBefore = (await h.conn.send('Target.getBrowserContexts')).browserContextIds.length; // the image context
+    const created = [];
+    const off = platform.tabs.onCreated((tab) => created.push(tab.id));
+    const r = await cdp.probeCapture('probe', { timeoutMs: 8_000 });
+    off?.();
+    assert.equal(r.ok, true, `the check page was captured: ${JSON.stringify(r)}`);
+    assert.equal(r.browserAnswers, true);
+    assert.ok(r.ms < 8_000, `within its deadline (${r.ms} ms)`);
+    assert.equal(cdp.tabsOf('probe').length, before, 'no tab was added');
+    assert.deepEqual(created, [], 'no tab was announced either');
+    const { targetInfos } = await h.conn.send('Target.getTargets');
+    assert.ok(!targetInfos.some((t) => /g9 capture check/.test(decodeURIComponent(t.url))), 'the check page is closed');
+    const { browserContextIds } = await h.conn.send('Target.getBrowserContexts');
+    assert.equal(browserContextIds.length, contextsBefore, 'its context is disposed');
+  } finally {
+    cdp.unregisterEngine('probe');
+    await h.close();
+  }
+});
+
+/**
  * The window.open() wedge against a REAL browser (live round 3, Edge and Chrome 153): under
  * browser-level auto-attach the popup was held, window.open() never returned and the click's
  * Input.dispatchMouseEvent hung. Now the popup is prepared while held (here: a timezone, as the
