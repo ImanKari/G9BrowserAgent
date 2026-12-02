@@ -312,7 +312,15 @@ P['mcp-registry'] = async (r) => {
   const npm = await fetchRetry(`https://registry.npmjs.org/${PKG.name}/${VERSION}`);
   if (!npm.ok) return `waiting: ${PKG.name}@${VERSION} is not on npm yet (publish npm first)`;
   if (dryRun) return `would publish ${server.name} ${VERSION}`;
-  const login = await fetchRetry(`${base}/v0/auth/github-at`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ github_token: token }) });
+  let login;
+  try {
+    login = await fetchRetry(`${base}/v0/auth/github-at`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ github_token: token }) }, 2);
+  } catch (err) {
+    // The registry is unreachable from some networks: publish from GitHub Actions instead (the tap repository's
+    // mcp-registry.yml logs in with GitHub OIDC, so it needs no secret).
+    await gh('POST', `repos/${OWNER}/${TAP_REPO}/actions/workflows/mcp-registry.yml/dispatches`, { ref: 'main', inputs: { version: VERSION } });
+    return `registry unreachable here (${err.message}); started ${OWNER}/${TAP_REPO} Actions "MCP Registry" for ${VERSION}: https://github.com/${OWNER}/${TAP_REPO}/actions`;
+  }
   const lj = await login.json().catch(() => ({}));
   if (!login.ok || !lj.registry_token) throw new Error(`MCP Registry login: HTTP ${login.status} ${JSON.stringify(lj).slice(0, 300)}`);
   const pub = await fetchRetry(`${base}/v0/publish`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${lj.registry_token}` }, body: r.files['server.json'] });
