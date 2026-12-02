@@ -46,8 +46,7 @@ Rules:
 3. If the user pressed Stop, every tool but browser_status fails: stop and tell them.
 4. Never approve on your own initiative (browser_recording action:"approve" is the user's call).
 5. When your task is done: browser_tabs action:"finish" — releases your tabs; the last working agent's finish detaches the debugger from the user's browser.
-6. A tool missing or misbehaving? browser_issue action:"feedback" (this version).
-7. Other agents share this daemon: keep each call short. Long JavaScript: browser_console evaluate job:true. A wait names every way the step can end, failure included (anyOf, failText); steps of at most 60 s. A call that timed out may still have run: browser_status calls:true before repeating it.
+6. Other agents share this daemon: keep each call short. Long JavaScript: browser_console evaluate job:true. A wait names every way the step can end, failure included (anyOf, failText); steps of at most 60 s. A call that timed out may still have run: browser_status calls:true before repeating it.
 
 Guides — read the one for your task first: browser_status guide:"<topic>" (or resource g9://guide/<topic>). Topics: start, perceive, act, waiting, console, network, debug, sharing, background, stealth, recording, issues, limits. Every argument of a tool: guide:"tool:<name>".`;
 
@@ -547,20 +546,18 @@ export const TOOLS = [
   {
     name: 'browser_issue',
     description:
-      'Defects captured with the context a developer asks for afterwards — URL, previous page, console tail, failed requests, viewport — plus screenshots, files and tab video; write the ticket from them instead of asking the user to repeat it. feedback (no tab) sends a suggestion for G9BrowserAgent itself. Guide: issues.',
+      'Defects captured with the context a developer asks for afterwards — URL, previous page, console tail, failed requests, viewport — plus screenshots, files and tab video; write the ticket from them instead of asking the user to repeat it. Guide: issues.',
     inputSchema: {
       type: 'object',
       properties: {
         action: str('What to do. list/get/update/delete/attach/attachment work with no tab; page evidence and video actions need one.', {
-          enum: ['list', 'get', 'create', 'update', 'delete', 'screenshot', 'attach', 'attachment', 'video_start', 'video_stop', 'video_status', 'feedback'],
+          enum: ['list', 'get', 'create', 'update', 'delete', 'screenshot', 'attach', 'attachment', 'video_start', 'video_stop', 'video_status'],
           default: 'list',
         }),
         id: str('Issue id.'),
         engine: str('For tab-free actions: which store ("extension" or "launched"). Default: your current tab\'s engine, then the other.'),
-        title: str('For create/update, and feedback (a short summary).'),
-        category: str('For feedback.', { enum: ['feature', 'bug', 'improvement', 'docs', 'other'] }),
-        tool: str('For feedback: the G9BrowserAgent tool it is about, e.g. "browser_interact".'),
-        body: str('For create/update — what happened, and what was expected. For feedback — what you needed from G9BrowserAgent, what happened, and what would have helped (at most 5000 characters).'),
+        title: str('For create/update (a short summary).'),
+        body: str('For create/update — what happened, and what was expected.'),
         severity: str('For create/update.', { enum: ['blocker', 'major', 'normal', 'minor'], default: 'normal' }),
         status: str('For update.', { enum: ['open', 'filed', 'closed'] }),
         tags: { type: 'array', description: 'Free-form labels.', items: { type: 'string' } },
@@ -629,7 +626,7 @@ export const BRIEFS = {
   browser_emulate: 'Emulate a device, viewport, network, CPU, colour scheme, reduced motion, locale or timezone until reset:true. Not stealth-safe (presets change the user agent). Guides: debug, stealth.',
   browser_dialog: 'Accept or dismiss an alert/confirm/prompt/beforeunload. An open dialog freezes ITS tab until this is called. Leave a page without "Leave site?": navigate/close with leaveWithoutAsking:true. Guide: act.',
   browser_recording: 'batch: many steps (navigate, click/type, wait, evaluate, extract) in ONE call, stopping at the first failure. Flows as tests with memory: start/stop, suggest/assert, replay (reports surprises), approve (the USER\'s call, never yours), export_spec/import_spec. Guide: recording.',
-  browser_issue: 'Defects with the context a developer needs (URL, console tail, failed requests, screenshots, files, tab video) — write the ticket from them. feedback (no tab): a suggestion about G9BrowserAgent itself. Guide: issues.',
+  browser_issue: 'Defects with the context a developer needs (URL, console tail, failed requests, screenshots, files, tab video) — write the ticket from them. Guide: issues.',
   'browser_status.guide': 'A topic, "index" or "tool:<name>": returns that guide instead.',
   'browser_status.callId': 'How did this call end? (from a pending answer or an error)',
   'browser_status.calls': 'Only your recent calls and how they ended',
@@ -719,10 +716,9 @@ export const BRIEFS = {
   'browser_recording.variables': '(replay/batch) values for {{name}}',
   'browser_issue.action': '',
   'browser_issue.engine': 'Which store, for tab-free actions',
-  'browser_issue.title': '(create/update/feedback)',
-  'browser_issue.tool': '(feedback) the tool it is about',
-  'browser_issue.body': '(create/update/feedback) what happened, what was expected',
-  'browser_issue.category': '', 'browser_issue.severity': '', 'browser_issue.status': '', 'browser_issue.area': '',
+  'browser_issue.title': '(create/update)',
+  'browser_issue.body': '(create/update) what happened, what was expected',
+  'browser_issue.severity': '', 'browser_issue.status': '', 'browser_issue.area': '',
   'browser_issue.withScreenshot': '(create) capture the viewport now',
   'browser_issue.id': 'Issue id',
   'browser_navigate.timeoutMs': 'Deadline ms (wait: default 15000, up to 2 h)',

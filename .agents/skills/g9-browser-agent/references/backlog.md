@@ -41,8 +41,8 @@ Recorded on 2026-09-25; none blocks a release.
    "Updates and update hosting").
 4. ~~Whether the device driver is still needed.~~ Resolved in 3.7.0: kept, made generic — it names no
    app; the project declares its apps in `g9.project.json` `devices` (docs/DEVICE_BRIDGE.md).
-5. **When to retire the suggestions box (3.6, TEMPORARY).** See `working.md` rule 9: ask the owner at every
-   release after 3.6.0 whether to remove it.
+5. ~~When to retire the suggestions box.~~ Resolved in 3.12.0: removed (`browser_issue action:"feedback"`,
+   `feedbackUrl`); nothing leaves the machine unless the person sends it.
 5. **The stealth-critical third-party components.** `setup/stealth-pages.json` lists only the six
    public detector pages; the product's own widgets would join them.
 6. **A dedicated VM or desktop for headed stealth runs.** Headed runs were measured only off-screen on

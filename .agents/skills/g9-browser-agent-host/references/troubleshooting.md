@@ -21,4 +21,4 @@ which state". The cases projects meet first:
 | A replay reports drift after a harmless deploy | an unnormalised route or a volatile value | `urlNormalizers`; `g9 calibrate`; the person approves the new known world |
 | The installer is blocked | the installers are not code-signed | SmartScreen "More info → Run anyway", Gatekeeper "Open" once (`docs/INSTALL.md`) |
 
-Report a tool that is missing or misbehaving with `browser_issue action:"feedback"` while the suggestions box exists.
+Report a tool that is missing or misbehaving as an issue on the project's GitHub repository.

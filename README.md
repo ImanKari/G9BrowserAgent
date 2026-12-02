@@ -1,7 +1,7 @@
 # G9BrowserAgent
 
-**Let your AI agent use a real browser — your own, or one it starts in the background — to test,
-debug and automate web apps. Every click is visible, recorded and replayable.**
+**Let your AI agent use a real browser — your own, or one it starts in the background — to test and
+debug web apps and run their automated tests. Every click is visible, recorded and replayable.**
 
 [فارسی](README.fa.md) · [Download](https://github.com/ImanKari/G9BrowserAgent/releases/latest) ·
 [Technical reference](docs/REFERENCE.md) · [Operator guide](docs/INSTALL.md) · MIT license
@@ -29,6 +29,7 @@ debug and automate web apps. Every click is visible, recorded and replayable.**
 - [Troubleshooting](#troubleshooting)
 - [Uninstall and reset](#uninstall-and-reset)
 - [For developers](#for-developers)
+- [Intended use](#intended-use)
 - [Security and privacy](#security-and-privacy)
 - [Known limitations](#known-limitations)
 
@@ -371,7 +372,7 @@ Agents get **15 tools**. The ones they use most:
 | `browser_navigate` | Go to a URL, reload, back, forward, wait for a load state — or for conditions in the page, for up to two hours: several at once (the first that matches ends the wait, a failure text included), a reply that finished (a region that stopped changing while nothing looks busy), a URL change. |
 | `browser_console`, `browser_network` | Read console messages and requests; run JavaScript, also as a long background job; record HAR; pin or intercept responses; fetch a file with the browser's cookies and save it — or a picture or file straight from the page (a generated blob: image, a canvas, a background image) without a download; say why a download is stuck and rescue one left as `.crdownload`; read a saved or downloaded file back, in chunks. |
 | `browser_screenshot`, `browser_inspect`, `browser_diagnose` | Pictures (also saved to a file; a background browser whose picture-taking breaks for every tab is detected and named), DOM / styles / storage / cookies, finding one control by role and name, and health, performance and memory checks. |
-| `browser_recording`, `browser_issue` | Record, replay and approve flows; run a list of steps in one call; file issues with evidence. (3.6, temporary) `browser_issue action:"feedback"` sends a suggestion for G9BrowserAgent itself to the team's suggestions box. |
+| `browser_recording`, `browser_issue` | Record, replay and approve flows; run a list of steps in one call; file issues with evidence. |
 | `browser_engine`, `browser_emulate`, `browser_dialog` | Start background browsers; emulate devices, networks and color schemes; answer dialogs. |
 
 The full list, with every argument, is in the [technical reference](docs/REFERENCE.md#the-15-tools).
@@ -582,6 +583,28 @@ More documentation:
 
 ---
 
+## Intended use
+
+G9BrowserAgent is a testing and debugging tool for web apps you build, own, or are allowed to test: reading a
+page the way an agent needs it, checking the console, the network and performance, filing defects with their
+evidence, and turning recorded flows into regression tests that run unattended or in CI. Respect the terms of
+the sites you open with it; it is not meant for operating other people's services without their permission.
+
+Two features exist for test fidelity, and are easy to misread out of context:
+
+- **Human input** (`humanize`, the default) moves the pointer, presses keys and scrolls the way a hand does,
+  instead of teleporting onto an element's centre. That is what finds the bugs people hit and machine input
+  skips: a transparent overlay, a cookie banner or a sticky header covering a button so a tap never reaches it;
+  hover menus that close before the pointer arrives; drag-and-drop and sliders that need real movement; inputs
+  that validate per keystroke; double-submits from a slow handler. A plan is seeded, so a failing run replays
+  with identical motion ([docs/HUMANIZE.md](docs/HUMANIZE.md)).
+- **Stealth levels** (`off` by default) make a launched test browser look like an ordinary installed browser
+  instead of an automation build, so a test sees what real users see: apps that change behaviour under
+  `navigator.webdriver` or in headless mode (analytics that drop the visit, a feature flag, your own fraud or
+  bot rules, a different layout) otherwise pass in tests and fail in production. It also keeps the locale,
+  timezone and language of a test run consistent. For third-party widgets, use the vendor's test keys
+  ([docs/STEALTH.md](docs/STEALTH.md)).
+
 ## Security and privacy
 
 G9BrowserAgent gives agents **full control of the browser tabs they use** — every page, cookie and login in that
@@ -593,8 +616,8 @@ browser. Treat it like an SSH key, and use it on machines whose users and softwa
   deliberate choice for a trusted QA machine. The one way in from another machine is the MCP
   endpoint over HTTP ([A browser on a server](#a-browser-on-a-server)). It will not listen beyond
   loopback without a long bearer token.
-- **Nothing leaves your machine.** No telemetry, no accounts. Recordings, issues and evidence stay in
-  `G9_HOME` and in the extension's storage. The only outside connections are the pages you test, the
+- **Nothing leaves your machine.** No telemetry, no analytics, no crash reports, no accounts. Recordings,
+  issues, evidence and the daemon's log (`G9_HOME/logs`) stay in `G9_HOME` and in the extension's storage. The only outside connections are the pages you test, the
   update check (GitHub) and, if you choose it, the Chrome for Testing download (Google).
 - **Background browsers are separate.** They never open your profile, have sync turned off, and are
   driven over a pipe (no debugging port is open).
@@ -604,7 +627,8 @@ browser. Treat it like an SSH key, and use it on machines whose users and softwa
   detached from it; the bar goes once no tab is attached.
 - The packages are not code-signed yet. Check the SHA-256 in the release notes if in doubt.
 
-Details: [technical reference → Security and trust model](docs/REFERENCE.md#security-and-trust-model).
+Details: [technical reference → Security and trust model](docs/REFERENCE.md#security-and-trust-model),
+[privacy policy](PRIVACY.md), [reporting a vulnerability](SECURITY.md).
 
 ## Known limitations
 

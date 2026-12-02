@@ -11,6 +11,15 @@ It implements ARCHITECTURE_V2 §6 and decision D8 (.agents/skills/g9-browser-age
 specification. Environment (fingerprint, `Runtime`, headless tells) is a different problem and is
 covered in `docs/STEALTH.md`; this file is only about behaviour.
 
+**Why it exists: the bugs machine input cannot find.** Machine input teleports onto an element's centre and
+dispatches the event there, so it passes where a person fails. Moving and pressing like a hand reproduces
+what users hit: a transparent overlay, a cookie banner, a toast or a sticky header covering a button, so the
+tap lands on the cover and the button never fires; a hover menu that closes before the pointer arrives; a
+tooltip or a lazy element that appears only while the pointer travels; drag-and-drop, sliders and canvases
+that need real movement; fields that validate, mask or autocomplete per keystroke; a double submit from a
+slow handler; scroll-linked headers and infinite lists that react to wheel steps, not a jump. Every plan is
+seeded, so a failing run replays with identical motion and the bug is reproducible.
+
 - [Where it lives and who calls it](#where-it-lives-and-who-calls-it)
 - [The plan](#the-plan)
 - [The model](#the-model)

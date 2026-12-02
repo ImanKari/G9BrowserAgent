@@ -475,8 +475,8 @@ flow's suite, folder, tags, startUrl and test-case ids; replay takes \`environme
 project's rules). Every field: guide "tool:browser_recording".
 `),
 
-  issues: G('Capturing defects and suggestions', 'Issues with evidence, attachments and video; feedback about G9BrowserAgent itself.', `
-# Defects and suggestions
+  issues: G('Capturing defects', 'Issues with evidence, attachments and video.', `
+# Defects
 
 ## browser_issue — a defect with its evidence
 \`create\` (\`title\`, \`body\`, \`severity\`, \`withScreenshot\`) records the URL, previous page, console tail,
@@ -485,12 +485,6 @@ failed requests and viewport at the moment the bug is visible. \`screenshot\` an
 them back (\`attachment\` with \`attachmentId\` for the bytes); \`update\` (\`status\`, \`filedAs\` once it is in a
 tracker, so it is not filed twice). Without a tab, \`list\` shows the issues of every engine's store. Write the
 ticket from the issue instead of asking the user to repeat it.
-
-## Feedback about G9BrowserAgent itself (this version)
-When a tool gets in your way, is missing, behaves unexpectedly, or a workaround costs you time, send it right
-away: \`browser_issue action:"feedback" title:"…" body:"…"\` (optional \`category\`: feature, bug, improvement,
-docs, other; \`tool\`). Say what you were doing, what you needed, what happened and what would have helped — no
-site names, secrets or personal data. One suggestion per point, as it happens; at most 5000 characters each.
 `),
 
   limits: G('What cannot be done', 'Browser-internal pages, native dialogs, and other hard boundaries.', `

@@ -921,8 +921,6 @@ export class Router {
   #route(client, tool, args) {
     // (3.5) Bytes out of the browser's machine: answered by the daemon, no tab needed.
     if (tool === 'browser_network' && args.action === 'read_file') return this.#readFile(args);
-    // (3.6, TEMPORARY) A suggestion for G9BrowserAgent itself, sent to the suggestions box.
-    if (tool === 'browser_issue' && args.action === 'feedback') return this.#feedback(client, args);
     switch (tool) {
       case 'browser_engine':
         return this.#engineTool(client, args);
@@ -1779,39 +1777,6 @@ export class Router {
     } finally {
       await fh.close();
     }
-  }
-
-  /**
-   * (3.6, TEMPORARY — remove with the suggestions box) `browser_issue action:"feedback"`: send what
-   * G9BrowserAgent is missing to the company's suggestions box (settings.feedbackUrl), so developers'
-   * and QA agents' needs land in one place while they work. The daemon posts it (an agent may have no
-   * HTTP of its own); the box accepts 5000 characters each and 100 suggestions an hour in all.
-   */
-  async #feedback(client, args) {
-    const url = String(process.env.G9_FEEDBACK_URL ?? this.settings?.get?.()?.feedbackUrl ?? '').trim();
-    if (!url) throw new Error('Suggestions are turned off on this machine (settings.feedbackUrl is empty).');
-    const text = String(args.body ?? args.text ?? '').trim();
-    if (!text) throw new Error('action:"feedback" needs body: what you needed, what happened, and what would have helped.');
-    if (text.length > 5000) throw new Error(`body is ${text.length} characters; the suggestions box takes at most 5000. Shorten it, or send it as two.`);
-    const payload = {
-      text,
-      ...(args.title ? { title: String(args.title).slice(0, 200) } : {}),
-      ...(args.category ? { category: String(args.category) } : {}),
-      agent: String(client.name ?? client.identity ?? 'agent').slice(0, 120),
-      ...(client.project?.path ? { project: path.basename(String(client.project.path)) } : {}),
-      ...(args.tool ? { tool: String(args.tool).slice(0, 120) } : {}),
-      version: this.version,
-    };
-    let res;
-    try {
-      res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15_000) });
-    } catch (err) {
-      throw new Error(`The suggestions box (${url}) could not be reached: ${err?.cause?.code ?? err?.message ?? err}. Keep the suggestion and send it later.`);
-    }
-    const answer = await res.json().catch(() => ({}));
-    if (res.status === 429) throw new Error(`The suggestions box is full for this hour (100 an hour in all); try again in ${answer.retryAfterSeconds ?? 'a few'} seconds.`);
-    if (!res.ok) throw new Error(`The suggestions box refused it (HTTP ${res.status}): ${answer.error ?? 'no reason given'}.`);
-    return { sent: true, ...(answer.id ? { id: answer.id } : {}), ...(answer.duplicate ? { duplicate: true } : {}), to: url };
   }
 
   /**

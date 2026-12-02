@@ -9,7 +9,6 @@ one without recording why.
 - Adding a tool, agent-facing text
 - Platform rules
 - Testing safely
-- The temporary suggestions box
 - Git, versions, releases
 - The boundary
 - Keeping the knowledge true
@@ -66,16 +65,6 @@ one without recording why.
 
 A temp `G9_HOME`, temp profiles, random ports in 18000–18999 (never 8765, never an OS-chosen port), never a person's browser
 profile, registry or MCP client configuration, no on-screen windows, and kill only processes the test started.
-
-## The temporary suggestions box
-
-Added in 3.6.0 for one line of versions: agents send what G9BrowserAgent is missing to one place (`browser_issue
-action:"feedback"`). **At every release, remind the owner; once they agree, remove all of it:** the `#feedback` handler and
-its dispatch line in `daemon/router.js`; the `feedback` enum value and the `category` / `tool` properties of `browser_issue`
-in `mcp/tools.js`; rule 6 of the core instructions and the "Feedback about G9BrowserAgent itself" section of the issues guide
-(`mcp/guides.js`); the `feedbackUrl` setting and its validation (`daemon/settings.js`); the `G9_FEEDBACK_URL` override; the
-daemon test "(3.6) browser_issue feedback …" (`setup/unit/daemon.test.mjs`); and the mentions in README, REFERENCE and here.
-Retiring the receiving service is its server owner's step, not this repository's.
 
 ## Git, versions, releases
 

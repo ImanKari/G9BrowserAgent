@@ -8,6 +8,17 @@ specification. The code is:
 
 Detectors change. Re-measure before you rely on anything below.
 
+**Why it exists.** A test is only worth what it reproduces. An app often behaves differently for an
+automation build than for its users: analytics drop the visit, a feature flag or an A/B bucket is skipped,
+the app's own fraud or bot rules step in, headless mode gets a different layout or no GPU path. A suite that
+runs with `navigator.webdriver` set and a `HeadlessChrome` user agent then passes while production fails.
+Stealth makes a launched TEST browser consistent with an ordinary installed one (and keeps locale, timezone
+and language consistent), so the test sees what users see. It is `off` by default, it applies only to
+browsers G9BrowserAgent launches, and it is meant for apps you own or may test: for your own detector, give
+ordinary suites a legitimate identification and test the detector in dedicated cases; for third-party
+captcha or fraud widgets, use the vendor's test keys (rule 3 below). It is not a way to operate other
+people's services against their terms.
+
 **Where the numbers come from.** Everything was measured on the owner's workstation on 2026-09-22,
 except the final pass and the CfT frame-rate A/B of 2026-09-23: Windows 11 Pro 10.0.26200, Edge
 153.0.4234.32, Chrome 153.0.8010.53, and Chrome for Testing (CfT) 153.0.8010.52, which is G9BrowserAgent's pinned

@@ -29,7 +29,7 @@ Read `AGENTS.md` first, then this router, then **only** the references your task
 
 | Topic | Reference |
 |---|---|
-| The rules of every change, tools, agent-facing text, platform rules, safe tests, the suggestions box, the boundary | `working.md` |
+| The rules of every change, tools, agent-facing text, platform rules, safe tests, the boundary | `working.md` |
 | What it is, repository layout | `overview.md` |
 | Decisions D1–D12, v1 and why it changed, standing rules R1–R9 | `decisions.md` |
 | Chromium / Edge / OS facts checked against sources and measurement | `verified-facts.md` |

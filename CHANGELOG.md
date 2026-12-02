@@ -5,6 +5,33 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-02 — v3.12.0: the suggestions box is gone; privacy, security and intended use written down
+
+**Why.** G9BrowserAgent is being listed in public catalogues (MCP registries, package managers, browser extension
+stores), and the owner decided that nothing may leave a person's machine unless they send it. The temporary
+suggestions box of 3.6 was the one exception: on by default, it posted an agent's text with the agent's name and the
+project folder's name to the team's server.
+
+- **Removed, completely** (the list `working.md` kept for this): `browser_issue action:"feedback"` and its
+  `category` / `tool` properties (`mcp/tools.js`, schema and briefs), rule 6 of the core instructions (the old rule 7
+  is now 6), the "Feedback about G9BrowserAgent itself" section of the issues guide (`mcp/guides.js`), the router's
+  `#feedback` handler and its dispatch line (`daemon/router.js`), the `feedbackUrl` setting, its validation and the
+  `G9_FEEDBACK_URL` override (`daemon/settings.js`; a 3.6–3.11 settings file loses the key at its next save), the
+  daemon unit test, and the mentions in README, the skills (`working.md` section, `backlog.md` item 5 resolved,
+  host `troubleshooting.md`). An agent that still sends `action:"feedback"` gets the ordinary refusal of an unknown
+  enum value. The receiving service on the server is the server owner's to retire.
+- **`PRIVACY.md`** (new): nothing is collected; what stays in `G9_HOME` (including the daemon's local log); the only
+  outside connections (tested pages, the GitHub update check, the optional Chrome for Testing download); every
+  extension permission and why. Required by the extension stores.
+- **`SECURITY.md`** (new): private vulnerability reports through GitHub advisories; the trust model in short.
+- **README / README.fa: "Intended use"** — a testing and debugging tool for apps you build, own or may test — and
+  why human input and the stealth levels exist: human input finds the bugs machine input skips (an overlay or a
+  sticky header over a button so a tap never reaches it, hover menus, drag, per-keystroke validation, double
+  submits); stealth makes a launched test browser see what users see (apps that behave differently under
+  `navigator.webdriver` or headless) and keeps locale and timezone consistent. The same rationale opens
+  `docs/HUMANIZE.md` and `docs/STEALTH.md`. The tagline says "test and debug web apps and run their automated tests".
+- "Nothing leaves your machine" now also names analytics, crash reports and the local log.
+
 ## 2026-12-02 — v3.11.0: the eight reports of the suggestions box after 3.10.0, answered
 
 **Why.** The owner asked for the eight reports left in the suggestions box since 3.10.0 (2026-11-17 … 12-01, all from
