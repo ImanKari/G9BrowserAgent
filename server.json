@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ImanKari/g9browseragent",
+  "title": "G9BrowserAgent",
+  "description": "Local browser testing and debugging for AI agents in real Chrome and Edge: console, network, flows.",
+  "repository": {
+    "url": "https://github.com/ImanKari/G9BrowserAgent",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/ImanKari/G9BrowserAgent",
+  "version": "3.12.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "g9browseragent",
+      "version": "3.12.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

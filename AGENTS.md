@@ -16,7 +16,7 @@ three stealth levels, an Electron desktop shell, a runner for unattended flows. 
 - **A change that is not recorded did not happen:** an entry at the top of `CHANGELOG.md`, the reference that owns the topic,
   and `docs/ARCHITECTURE_V2.md` / `docs/DAEMON_PROTOCOL.md` when a signature or a message changes (they are binding).
 - **Bump the version on every change** (`package.json`, mirrored in `extension/manifest.json`, `desktop/package.json`,
-  `desktop/package-lock.json`).
+  `desktop/package-lock.json`, `server.json`).
 - **Do not simplify past a constraint** (`references/constraints-input.md`, `constraints-control.md`) without recording why.
 - **Test safely:** temp `G9_HOME` and profiles, random ports 18000–18999 (never 8765), never a person's profile, registry or
   MCP configuration, no on-screen windows; `npm run check` names what to run (`references/testing.md`).

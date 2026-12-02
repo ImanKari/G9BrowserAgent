@@ -5,6 +5,27 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-02 — v3.12.1: on npm and in the MCP Registry; channel tooling for every catalogue
+
+**Why.** The owner asked for G9BrowserAgent to be listed wherever developers look for an MCP server or a desktop
+tool, with each listing following new versions by a script rather than by hand.
+
+- **npm** (`package.json`): no longer `private`; `files` ships only what runs (`daemon/ mcp/ lib/ engine/ runner/
+  extension/ bridge/`, 134 files, 1.1 MB packed), `bin.g9browseragent` → `mcp/shim.mjs` so `npx -y g9browseragent`
+  starts the shim, `mcpName` for the registry, a description and keywords that say what it is for. Verified: the packed
+  tarball installed into an empty folder, its shim started a daemon of its own on a random port with a temporary
+  `G9_HOME`, answered `initialize` (1,749-character instructions), `tools/list` (15 tools) and `browser_status`.
+- **`server.json`** (new): the official MCP Registry entry `io.github.ImanKari/g9browseragent`, an npm package with stdio
+  transport. It is versioned with the rest (AGENTS.md, `working.md` rule 4); `setup/unit/version.test.mjs` checks its
+  version, its name against `mcpName`, the 100-character description limit and the `npx` bin.
+- **`glama.json`** (new): claims the Glama listing, which had indexed the repository by itself.
+- **`setup/channels/channels.mjs`** (new, with its README): renders and publishes npm, the MCP Registry, the Homebrew tap,
+  a winget pull request, Chocolatey, the AUR and the two extension stores from a published release's
+  `SHA256SUMS.txt`; keys only from the environment; a channel without its key is skipped. The winget manifests pass
+  `winget validate`. `release.md` names it as the step after a release.
+- README / README.fa: running it with `npx` (Engine 2 out of the box; the package's `extension` folder for Engine 1),
+  the registry and Glama listings and the Glama card.
+
 ## 2026-12-02 — v3.12.0: the suggestions box is gone; privacy, security and intended use written down
 
 **Why.** G9BrowserAgent is being listed in public catalogues (MCP registries, package managers, browser extension

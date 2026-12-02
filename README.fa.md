@@ -217,6 +217,14 @@ G9BrowserAgent در اولین اجرا بخش **Setup** را باز می‌کن
 
 بعد از آن کلاینت را دوباره باز کنید؛ کلاینت‌ها سرورهای MCP را فقط هنگام شروع بارگذاری می‌کنند.
 
+**بدون برنامه دسکتاپ (Node.js نسخه ۲۲ یا بالاتر):** همین shim روی npm با نام [`g9browseragent`](https://www.npmjs.com/package/g9browseragent) منتشر شده و کلاینت می‌تواند با `npx` اجرایش کند:
+
+```json
+{ "mcpServers": { "g9browseragent": { "command": "npx", "args": ["-y", "g9browseragent"] } } }
+```
+
+یا `claude mcp add g9browseragent -- npx -y g9browseragent`. دیمن را خودش راه می‌اندازد و با مرورگرهایی که G9BrowserAgent باز می‌کند (Engine 2) کار می‌کند؛ برای مرورگر خودتان (Engine 1) پوشه‌ی `extension` همان پکیج را یک بار مثل [افزودن افزونه به مرورگر](#افزودن-افزونه-به-مرورگر) بارگذاری کنید، یا از برنامه دسکتاپ استفاده کنید. G9BrowserAgent در [MCP Registry رسمی](https://registry.modelcontextprotocol.io) (`io.github.ImanKari/g9browseragent`) و در [Glama](https://glama.ai/mcp/servers/ImanKari/G9BrowserAgent) هم فهرست شده است.
+
 ---
 
 ## اولین کار با G9BrowserAgent

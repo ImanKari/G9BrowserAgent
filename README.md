@@ -225,6 +225,22 @@ Where each client keeps its settings: Claude Code `~/.claude.json` (or `claude m
 
 Restart the AI client afterwards: clients load MCP servers only when they start.
 
+**Without the desktop app (Node.js 22 or newer):** the same shim is published on npm as
+[`g9browseragent`](https://www.npmjs.com/package/g9browseragent), so a client can run it with `npx`:
+
+```json
+{ "mcpServers": { "g9browseragent": { "command": "npx", "args": ["-y", "g9browseragent"] } } }
+```
+
+or `claude mcp add g9browseragent -- npx -y g9browseragent`. It starts the daemon and works with browsers
+G9BrowserAgent launches (Engine 2); for your own browser (Engine 1), load the package's `extension` folder
+once as in [Add the extension to your browser](#add-the-extension-to-your-browser), or use the desktop app.
+G9BrowserAgent is also listed in the [official MCP Registry](https://registry.modelcontextprotocol.io)
+(`io.github.ImanKari/g9browseragent`) and on [Glama](https://glama.ai/mcp/servers/ImanKari/G9BrowserAgent),
+where you can browse its tools and their quality score.
+
+[![G9BrowserAgent MCP server](https://glama.ai/mcp/servers/ImanKari/G9BrowserAgent/badges/card.svg)](https://glama.ai/mcp/servers/ImanKari/G9BrowserAgent)
+
 ---
 
 ## Your first session

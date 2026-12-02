@@ -33,6 +33,19 @@ test('extension/manifest.json version equals package.json', () => {
     `extension/manifest.json is ${manifest.version} but package.json is ${pkg.version} — bump both together`);
 });
 
+test('(3.12.1) server.json (MCP Registry) names the npm package of this version, and its mcpName', () => {
+  const server = readJson('server.json');
+  assert.equal(server.version, pkg.version, `server.json is ${server.version} but package.json is ${pkg.version} — bump both together`);
+  assert.equal(server.name, pkg.mcpName, 'server.json name must equal package.json mcpName (the registry checks it)');
+  for (const p of server.packages) {
+    assert.equal(p.identifier, pkg.name);
+    assert.equal(p.version, pkg.version, `server.json packages[].version is ${p.version} but package.json is ${pkg.version}`);
+  }
+  assert.ok(server.description.length <= 100, 'the registry takes at most 100 characters of description');
+  assert.equal(pkg.bin?.[pkg.name], 'mcp/shim.mjs', 'npx -y <name> must start the MCP shim');
+  assert.ok(!pkg.private, 'package.json must not be private: it is published to npm');
+});
+
 test('desktop/package.json version equals package.json (when desktop/ exists)', () => {
   const file = path.join(ROOT, 'desktop', 'package.json');
   if (!existsSync(file)) {

@@ -28,6 +28,13 @@ When the organisation's build minutes are used up, do the stages by hand with th
 5. Say in the CHANGELOG entry what was NOT repeated by hand (the per-OS update end-to-end test, when `desktop/` changed only
    its version number).
 
+## After a release: the distribution channels
+
+Once the release is published, `node setup/channels/channels.mjs publish all --version <v>` (keys from the secret
+store) updates npm, the MCP Registry, the Homebrew tap, a winget pull request, and, when their keys exist, Chocolatey,
+the AUR and the extension stores; `setup/channels/README.md` lists each channel, its key and how to check it.
+`server.json` and `package.json` (`mcpName`, `bin.g9browseragent`, `files`) are part of the release.
+
 ## After a release
 
 - Installed apps pick the update up from the feed; the extension is reloaded by the app. Users of a repository install

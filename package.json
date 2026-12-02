@@ -1,8 +1,23 @@
 {
   "name": "g9browseragent",
-  "version": "3.12.0",
-  "private": true,
-  "description": "G9BrowserAgent v2: a local daemon (g9d) that lets any number of AI agents drive two browser engines — the extension in your own browser, and real Chrome/Edge it launches — through one MCP shim. Zero dependencies outside desktop/.",
+  "version": "3.12.1",
+  "description": "Local browser testing and debugging for AI agents: an MCP server that drives real Chrome and Edge to inspect console, network and DOM, record flows as regression tests and run them in CI.",
+  "mcpName": "io.github.ImanKari/g9browseragent",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "browser-testing",
+    "test-automation",
+    "e2e-testing",
+    "regression-testing",
+    "debugging",
+    "devtools",
+    "qa",
+    "chrome",
+    "edge",
+    "ai-agents"
+  ],
   "license": "MIT",
   "author": {
     "name": "Iman Kari",
@@ -21,10 +36,23 @@
     "node": ">=22"
   },
   "bin": {
+    "g9browseragent": "mcp/shim.mjs",
     "g9d": "daemon/g9d.mjs",
     "g9-mcp": "mcp/shim.mjs",
     "g9": "runner/g9.mjs"
   },
+  "files": [
+    "daemon/",
+    "mcp/",
+    "lib/",
+    "engine/",
+    "runner/",
+    "extension/",
+    "bridge/",
+    "PRIVACY.md",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "check": "node setup/check.mjs",
     "check:all": "node setup/check.mjs --all",

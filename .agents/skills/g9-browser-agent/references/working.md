@@ -23,7 +23,7 @@ one without recording why.
    the same change; `docs/STEALTH.md` and `docs/HUMANIZE.md` when their behaviour changes; `docs/REFERENCE.md`, `README.md`
    and `README.fa.md` when what a user sees or does changes.
 4. **Bump the version on every change** (decision D12) — that is how the owner knows a reload took effect. One string in
-   `package.json`, mirrored in `extension/manifest.json`, `desktop/package.json` and `desktop/package-lock.json`;
+   `package.json`, mirrored in `extension/manifest.json`, `desktop/package.json`, `desktop/package-lock.json` and `server.json` (the MCP Registry entry);
    `setup/unit/version.test.mjs` compares them with each other and with `lib/version.mjs` (no test pins a literal number).
 5. Run what the change needs (`testing.md`): `npm run check` runs the offline checks the changed files reach and names the
    live suites the change calls for; run those (`--live`) for input, perception, launching or the seam, and before a
