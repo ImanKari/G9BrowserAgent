@@ -18,6 +18,11 @@ Chocolatey channel needed the `choco` CLI, which is not on the release machines.
   afterwards, and pushes with `dotnet nuget push`. The nuspec gains `packageSourceUrl` and `docsUrl`; the
   `VERIFICATION.txt` file is gone (the installer is downloaded from the release, which needs none). 3.12.1 was pushed
   this way and is in moderation.
+- **Nothing temporary stays on a server** (`AGENTS.md`, `working.md`, `release.md` "Browser nodes on a server"): a
+  server running browser nodes reached 94 % disk from build leftovers. After every publish the staging folders, stand-in
+  tags, dangling build cache and every node image beyond the running ones plus one previous are removed; the pinned base
+  stays (shared layers). The server's nightly update script now does this itself, and its Docker Hub stand-in accepts
+  any local `node:<major>*` image (it had failed every night since 3.10.0 for want of a `*-bookworm-slim` tag).
 - **Two field findings recorded** (`gaps.md` §8.2), from listing the product on public sites with it: controls inside a
   modal's shadow root reported as covered by the modal's own host (`force:true` worked), and `set_value` of long text
   at the human level running past its deadline.

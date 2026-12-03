@@ -20,6 +20,8 @@ three stealth levels, an Electron desktop shell, a runner for unattended flows. 
 - **Do not simplify past a constraint** (`references/constraints-input.md`, `constraints-control.md`) without recording why.
 - **Test safely:** temp `G9_HOME` and profiles, random ports 18000–18999 (never 8765), never a person's profile, registry or
   MCP configuration, no on-screen windows; `npm run check` names what to run (`references/testing.md`).
+- **Nothing temporary stays on a server:** after every publish, remove every temp file, staging folder, old image and
+  build cache the publish made there; keep the running image plus one previous (`references/working.md`).
 - **Clean up at the end of every task:** delete every temp folder, test profile, package, clone and Docker container, image,
   volume and build cache the task made, and say so in the report (`references/working.md`, "Testing safely").
 - **Work on `main`**, no branch, no pull request; `git pull --rebase` before every push; commit as soon as a change is

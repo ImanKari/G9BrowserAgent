@@ -73,6 +73,12 @@ outside the repository, Docker containers, images, volumes and build cache made 
 `docker volume rm`, `docker builder prune`), and the processes the test started. Say in the report what was removed; a
 leftover that must stay (a cache a later step needs) is named with its path and size.
 
+**On a server, nothing temporary stays** (owner's rule, 2026-12-03: a server reached 94 % disk from build leftovers).
+After every publish, remove every temp file, staging folder, old image and build cache the publish made on the
+server. Keep only the image the containers run plus one previous (the rollback); the pinned base image stays (the node's
+layers share it, so removing it frees nothing and the next build would pull 4.7 GB again). A server's own update script
+does the same at its end (`release.md`, "Browser nodes on a server").
+
 ## Git, versions, releases
 
 - Work on `main`, no branch, no pull request; `git pull --rebase` before every push; commit as soon as a change is verified,

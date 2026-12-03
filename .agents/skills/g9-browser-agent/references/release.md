@@ -37,6 +37,16 @@ the AUR and the extension stores; `setup/channels/README.md` lists each channel,
 staged publish (owner, 2FA), check that moderated channels (winget, Chocolatey) accepted the version, and answer any
 reviewer comment there. The owner's private status of every listing and account is untracked (`.local/`).
 
+## Browser nodes on a server
+
+A server that runs browser nodes (`docker/`) may update them itself: a nightly script builds the newest release's
+image from its source, swaps the containers in a quiet moment, health-checks and rolls back. Its end is part of the
+publish: when the build ends (passed or failed) the source folder, any stand-in base tag and dangling build cache go
+and only the last three build logs stay; after a good swap, every `g9-browser-node` image beyond the ones containers
+use plus one previous is removed (`working.md`, "On a server, nothing temporary stays"). Docker Hub may refuse the
+server (403): the Dockerfile copies only the `node` binary from `NODE_IMAGE`, so any local `node:<major>*` image can
+stand in. The script and its paths are the server's, never written into this repository.
+
 ## After a release
 
 - Installed apps pick the update up from the feed; the extension is reloaded by the app. Users of a repository install
