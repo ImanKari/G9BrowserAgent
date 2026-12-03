@@ -33,7 +33,9 @@ When the organisation's build minutes are used up, do the stages by hand with th
 Once the release is published, `node setup/channels/channels.mjs publish all --version <v>` (keys from the secret
 store) updates npm, the MCP Registry, the Homebrew tap, a winget pull request, and, when their keys exist, Chocolatey,
 the AUR and the extension stores; `setup/channels/README.md` lists each channel, its key and how to check it.
-`server.json` and `package.json` (`mcpName`, `bin.g9browseragent`, `files`) are part of the release.
+`server.json` and `package.json` (`mcpName`, `bin.g9browseragent`, `files`) are part of the release. Then: approve npm's
+staged publish (owner, 2FA), check that moderated channels (winget, Chocolatey) accepted the version, and answer any
+reviewer comment there. The owner's private status of every listing and account is untracked (`.local/`).
 
 ## After a release
 

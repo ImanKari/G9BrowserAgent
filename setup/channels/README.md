@@ -26,8 +26,9 @@ registry checks the npm package's `mcpName`).
 | `chrome` | the Chrome Web Store item | `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_ITEM_ID` | `publish chrome` (review follows) |
 | `edge` | the Edge Add-ons product | `EDGE_CLIENT_ID`, `EDGE_API_KEY`, `EDGE_PRODUCT_ID` | `publish edge` (review follows) |
 
-Listed without a step per release: the AppImage catalogue (`appimage.github.io`, found the release by itself) and
-Glama (indexes the repository; `glama.json` names the maintainers).
+Listed without a step per release: the AppImage catalogue (`appimage.github.io`, found the release by itself),
+Glama (indexes the repository; `glama.json` names the maintainers), the `awesome-mcp-servers` list (one line, by pull
+request) and AlternativeTo (a listing kept by hand).
 
 ## Text for listings
 
