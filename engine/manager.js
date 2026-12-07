@@ -23,6 +23,7 @@
  */
 
 import fsp from 'node:fs/promises';
+import dns from 'node:dns';
 import path from 'node:path';
 import { chromeCookiesToCdp, seedStorageScript, storageEntries, originOf, NOT_TRANSFERRED } from '../daemon/handoff.js';
 import { fallbackIsReadOnly } from '../daemon/router.js';
@@ -30,6 +31,8 @@ import { controlExtensionsOf } from '../daemon/settings.js';
 import { fileInfo as defaultFileInfo } from '../daemon/evidence.js';
 
 const EXT = new URL('../extension/', import.meta.url);
+/** (3.13) Profiles made by launch ephemeral:true; anything with this prefix and no browser is swept. */
+export const EPHEMERAL_PREFIX = 'ephemeral-';
 const ENGINE = new URL('./', import.meta.url);
 
 const pick = (mod, name) => mod?.[name] ?? mod?.default?.[name];
@@ -163,6 +166,8 @@ export class EngineManager {
       // Run while a new target is HELD, before its first script (platform-cdp resumes it after).
       prepareTab: (tabId) => this.#prepareTab(tabId),
       prepareChild: (tabId, child) => this.#prepareChild(tabId, child),
+      // (3.13) browser_network action:"guard" resolves names on the browser's machine (tools/netcontrol.js).
+      lookup: (host) => dns.promises.lookup(host, { all: true, verbatim: true }).then((list) => list.map((a) => a.address)),
     });
     // (3.11) Other extensions' pages agents may drive (settings.controlExtensions): also needed outside a
     // call, when a new target is prepared (#prepareTab attaches the tool layer only to drivable pages).
@@ -457,6 +462,12 @@ export class EngineManager {
    */
   async launch(opts = {}) {
     await this.#requireReady();
+    if (opts.ephemeral === true) {
+      // (3.13) A throw-away profile: a fresh name, no session cookies kept, deleted when the engine stops
+      // or exits (#cleanup), and swept at the next daemon start if the daemon died first.
+      if (opts.profile || opts.profileFrom) throw new Error('ephemeral:true makes its own throw-away profile; leave out profile/profileFrom.');
+      opts = { ...opts, profile: `${EPHEMERAL_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, keepSessionCookies: false };
+    }
     const profileName = String(opts.profile ?? 'automation');
     for (const e of this.engines.values()) {
       if (e.info.profile === profileName) {
@@ -635,6 +646,7 @@ export class EngineManager {
         headless,
         profile: profileName,
         profileDir: prof.dir,
+        ...(opts.ephemeral === true ? { ephemeral: true } : {}),
         keepSessionCookies: opts.keepSessionCookies !== false,
         pid: launched.pid ?? null,
         argv: launched.argv ?? [],
@@ -993,6 +1005,55 @@ export class EngineManager {
     if (this.lastEngineId === engineId) this.lastEngineId = null;
     await this.#writeEngineLog(e);
     this.emit('engines', { engines: this.list() });
+    if (e.info.ephemeral) await this.#removeEphemeral(e.info.profile);
+  }
+
+  /** (3.13) Delete a throw-away profile once its browser is gone (it may hold its files for a moment). */
+  async #removeEphemeral(name) {
+    const { profile } = await this.#engineModules();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        await pick(profile, 'remove')(name, { home: this.home });
+        this.log(`[engine2] ephemeral profile ${name} deleted`);
+        return true;
+      } catch (err) {
+        if (attempt === 9) this.log(`[engine2] ephemeral profile ${name} not deleted: ${err.message} (swept at the next start)`);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    return false;
+  }
+
+  /** (3.13) Ephemeral profiles a dead daemon left behind, not in use: deleted. → names removed */
+  async sweepEphemeralProfiles() {
+    const removed = [];
+    try {
+      const { profile } = await this.#engineModules();
+      for (const p of await pick(profile, 'list')({ home: this.home })) {
+        if (!p.name.startsWith(EPHEMERAL_PREFIX) || p.inUse) continue;
+        if ([...this.engines.values()].some((e) => e.info.profile === p.name)) continue;
+        await pick(profile, 'remove')(p.name, { home: this.home }).then(() => removed.push(p.name), () => {});
+      }
+      if (removed.length) this.log(`[engine2] removed ${removed.length} ephemeral profile(s) a previous run left: ${removed.join(', ')}`);
+    } catch (err) {
+      this.log(`[engine2] could not sweep ephemeral profiles: ${err.message}`);
+    }
+    return removed;
+  }
+
+  /**
+   * (3.13) browser_engine action:"delete_profile": delete a profile (its folder and metadata). Refused while an
+   * engine runs it (stop that first) or a browser still holds it. → { removed, name }
+   */
+  async deleteProfile(name) {
+    const { profile } = await this.#engineModules();
+    pick(profile, 'validateName')(String(name ?? ''));
+    const running = [...this.engines.values()].find((e) => e.info.profile === name && !e.closing);
+    if (running) throw new Error(`Profile "${name}" is open in ${running.info.engineId}. Stop that engine first (browser_engine action:"stop"), then delete it.`);
+    if (this.launching.has(name)) throw new Error(`Profile "${name}" is being launched right now; delete it after that engine stops.`);
+    const known = (await pick(profile, 'list')({ home: this.home })).some((p) => p.name === name);
+    if (!known) return { removed: false, name, note: `There is no profile "${name}".` };
+    return pick(profile, 'remove')(name, { home: this.home });
   }
 
   async shutdown() {
@@ -1204,8 +1265,11 @@ export class EngineManager {
       if (typeof attachHeld === 'function') answers.push(attachHeld(tabId));
       else answers.push(this.#attachTools(tabId)); // an older tool runtime: awaited, as before
     }
+    // (3.13) A tab the page opened inherits its opener's intercept rules and guard before it runs
+    // (tools/events.js inheritFromOpener): returned, so the hold lasts until its Fetch.enable was SENT.
+    const inherit = info.openerTabId != null ? pick(this.events, 'inheritFromOpener')?.(tabId, info.openerTabId) : null;
     this.prepared.set(tabId, Promise.all(answers).catch((err) => this.log(`[engine2] preparing tab ${tabId}: ${err.message}`)));
-    return undefined;
+    return inherit ?? undefined;
   }
 
   /**

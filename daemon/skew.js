@@ -29,6 +29,11 @@ export const ARGUMENTS_SINCE = Object.freeze({
     'browser_navigate.requireChange', 'browser_network.ref', 'browser_network.selector', 'browser_network.recoverPartial',
     'browser_network.removePartial',
   ],
+  '3.13.0': [
+    'browser_network.action=record_start', 'browser_network.action=record_stop', 'browser_network.action=guard',
+    'browser_network.matchQuery', 'browser_network.maxBodyBytes', 'browser_network.maxTotalBytes', 'browser_network.maxEntries',
+    'browser_network.append', 'browser_network.cidrs', 'browser_network.on',
+  ],
 });
 
 /** Compare dotted versions numerically: <0, 0, >0. A part that is not a number compares as 0. */

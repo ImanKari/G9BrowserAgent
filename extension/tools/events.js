@@ -25,6 +25,9 @@ import * as pointer from '../lib/pointer.js';
 import * as observe from './observe.js';
 import * as record from './record.js';
 import * as netpin from './netpin.js';
+import * as netrules from './netrules.js';
+import * as netcontrol from './netcontrol.js';
+import * as netrecord from './netrecord.js';
 import * as issues from './issues.js';
 import { hooks } from './index.js';
 
@@ -34,6 +37,7 @@ const report = (what) => (err) => console.error(`[G9BrowserAgent] ${what} failed
 const TAB_KEYS = (tabId) => [
   `netpin:${tabId}`,
   `netrules:${tabId}`,
+  `netguard:${tabId}`, // (3.13) tools/netcontrol.js
   `downloads:${tabId}`,
   `emulate-ua:${tabId}`,
   `inject:${tabId}`, // (3.10) tools/inject.js: the scripts died with the tab
@@ -53,6 +57,12 @@ export function onCdpEvent(source, method, params = {}) {
   // believing the buffers were complete. Report it — a red line in the console
   // is the honest outcome.
   observe.ingest(tabId, method, params).catch(report(`event capture (${method})`));
+  // (3.13) A whole-page recording (record_start), from the page and its child sessions.
+  try {
+    netrecord.ingest(tabId, child, method, params);
+  } catch (err) {
+    report(`recording (${method})`)(err);
+  }
 
   // The recorder speaks through a Runtime binding rather than a content script:
   // injected before the page's own code, surviving navigation, over the
@@ -84,9 +94,17 @@ export function onCdpEvent(source, method, params = {}) {
   // only way to reach it is to be told when it attaches. Without this the frame
   // is visible in the page and has no nodes anyone can click.
   if (method === 'Target.attachedToTarget') {
+    // (3.13) First and synchronously: a child of a tab with interception or a recording gets its
+    // Fetch/Network enable before it runs (on Engine 2 it is held until these listeners returned).
+    try {
+      netcontrol.onChildAttached(tabId, params);
+    } catch (err) {
+      report('child arming')(err);
+    }
     frames.onAttached(tabId, params).catch(report('frame attach'));
   }
   if (method === 'Target.detachedFromTarget') {
+    netcontrol.onChildDetached(tabId, params);
     frames.onDetached(tabId, params).catch(report('frame detach'));
     if (params.sessionId) world.invalidate(tabId, params.sessionId);
   }
@@ -94,16 +112,14 @@ export function onCdpEvent(source, method, params = {}) {
   // A paused request is a request the page is WAITING on. Every branch inside
   // onRequestPaused answers it; if this handler ever throws before one of them
   // runs, the tab hangs — so the failure path continues the request rather than
-  // only logging. A child session's pause is answered on that session.
+  // only logging. (3.13) A child session's pause (a cross-origin frame, a worker)
+  // gets the tab's guard, rules and pin too, answered on that session — it used
+  // to be continued unconditionally, so a replay went live and rules leaked there.
   if (method === 'Fetch.requestPaused') {
-    if (child) {
+    netpin.onRequestPaused(tabId, params, child).catch((err) => {
+      report('pinned-network interception')(err);
       sendOnLiveSession(tabId, 'Fetch.continueRequest', { requestId: params.requestId }, child).catch(() => {});
-    } else {
-      netpin.onRequestPaused(tabId, params).catch((err) => {
-        report('pinned-network interception')(err);
-        sendOnLiveSession(tabId, 'Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
-      });
-    }
+    });
   }
 
   // A committed navigation invalidates every element ref for that tab, G9BrowserAgent's
@@ -154,6 +170,7 @@ export async function onDetach(source, reason) {
   // domains must not be wiped by cleanup that was still in flight.
   world.invalidate(tabId);
   forgetTab(tabId);
+  netcontrol.forgetChildren(tabId);
   // The session is gone, so is any screencast on it. Forget without CDP
   // traffic: talking to the tab now would only re-attach it.
   screencast.forget(tabId);
@@ -183,6 +200,9 @@ export async function onTabRemoved(tabId) {
   world.invalidate(tabId);
   forgetTab(tabId);
   screencast.forget(tabId);
+  netcontrol.forgetTab(tabId);
+  netrecord.forget(tabId);
+  netpin.forget(tabId);
   await pointer.forget(tabId).catch(() => {});
   await platform.downloads.end(tabId).catch(() => {});
 
@@ -220,6 +240,28 @@ export async function onTabRemoved(tabId) {
   await platform.storage.session.remove(TAB_KEYS(tabId)).catch(() => {});
 }
 
+/**
+ * (3.13) A tab the page opened (window.open, target=_blank) inherits its opener's intercept rules and guard,
+ * so a filter on a signed-in flow cannot be walked around through a popup. Engine 2 calls this from
+ * engine/manager.js #prepareTab while the new tab is HELD: the rules are copied under the new tab's rule
+ * lock (a paused request waits for them) and Fetch is enabled before it runs. A pinned HAR is not inherited
+ * (a popup is another page). → a promise; never rejects.
+ */
+export function inheritFromOpener(tabId, openerTabId) {
+  if (openerTabId == null || tabId == null) return Promise.resolve(false);
+  return (async () => {
+    const [rules, guard] = await Promise.all([
+      netrules.copyRules(openerTabId, tabId).catch(() => false),
+      netcontrol.copyGuard(openerTabId, tabId).catch(() => false),
+    ]);
+    if (!rules && !guard) return false;
+    // Sent, not awaited: a held tab answers nothing until it runs, but applies what was sent first.
+    const patterns = [{ urlPattern: '*', requestStage: 'Request' }];
+    sendOnLiveSession(tabId, 'Fetch.enable', { patterns }).catch(() => {});
+    netcontrol.setFetch(tabId, patterns).catch(() => {});
+    return true;
+  })().catch(() => false);
+}
 
 function emit(event, data) {
   try {

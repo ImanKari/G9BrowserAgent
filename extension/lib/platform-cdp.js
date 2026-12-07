@@ -99,6 +99,11 @@ const config = {
    * target of a tab (a cross-origin iframe, a worker) is held; per-process overrides are sent there.
    */
   prepareChild: null,
+  /**
+   * (3.13) (host) => Promise<string[]> — the addresses a name resolves to on the browser's machine
+   * (the daemon injects node:dns). `platform.net.lookup`; tools/netcontrol.js's guard uses it.
+   */
+  lookup: null,
 };
 
 /**
@@ -400,8 +405,47 @@ function defaultEngine() {
 
 function dropChildSessions(engine, tabId) {
   for (const [sid, s] of engine.sessions) {
-    if (s.kind === 'child' && s.tabId === tabId) engine.sessions.delete(sid);
+    if (s.kind !== 'child' || s.tabId !== tabId) continue;
+    if (s.adopted) {
+      // (3.13) A service worker adopted for the tab's interception outlives the tab: it goes back to
+      // being nobody's, and its Fetch is switched off — a paused request nobody answers would hang it.
+      engine.sessions.set(sid, { kind: 'other', targetId: s.targetId });
+      fireAndForget(engine, 'Fetch.disable', sid);
+    } else {
+      engine.sessions.delete(sid);
+    }
   }
+}
+
+function fireAndForget(engine, method, sessionId, params = {}) {
+  if (engine.closed) return;
+  try {
+    const sent = engine.conn.send(method, params, sessionId, { timeoutMs: 10_000 });
+    if (sent && typeof sent.catch === 'function') sent.catch(() => {});
+  } catch {
+    /* the pipe is gone */
+  }
+}
+
+// (3.13) Worker targets attached at the browser level that a tab may adopt for its interception.
+const ADOPTABLE = new Set(['service_worker', 'shared_worker']);
+
+/**
+ * Make a browser-level worker session a CHILD of `tab`: its events reach the tool layer as the tab's
+ * (source.sessionId set), announced with a Target.attachedToTarget so tools/netcontrol.js arms it.
+ */
+function adoptInto(engine, sessionId, info, tab) {
+  engine.sessions.set(sessionId, { kind: 'child', tabId: tab.tabId, targetId: info.targetId, parent: null, adopted: true });
+  emit(listeners.event, { tabId: tab.tabId }, 'Target.attachedToTarget', { sessionId, targetInfo: info, waitingForDebugger: false });
+}
+
+function adopterFor(engine, info) {
+  if (!ADOPTABLE.has(info?.type)) return null;
+  for (const tabId of engine.pageTabs.values()) {
+    const tab = tabsById.get(tabId);
+    if (tab && !tab.removed && tab.adoptWorkers && (tab.browserContextId ?? null) === (info.browserContextId ?? null)) return tab;
+  }
+  return null;
 }
 
 /** Drop a child session and every session nested beneath it. */
@@ -489,6 +533,8 @@ function handleEvent(engine, method, params = {}, sessionId = null) {
     // A child of something that is not (or no longer) a tab — a worker of a service worker, a frame
     // of a page being torn down. Nobody will prepare it, and a held target never runs: resume it.
     if (method === 'Target.attachedToTarget' && params.sessionId) resume(engine, params.sessionId);
+    // (3.13) A worker whose tab went away while its Fetch was on: never leave its request hanging.
+    if (method === 'Fetch.requestPaused' && params.requestId) fireAndForget(engine, 'Fetch.continueRequest', sessionId, { requestId: params.requestId });
     return;
   }
 
@@ -597,6 +643,14 @@ function handleBrowserEvent(engine, method, params) {
         resolveAttachWaiters(engine, info.targetId);
         return;
       }
+      // (3.13) A service or shared worker of a context whose tab has interception (or a recording) on
+      // becomes that tab's child — announced, armed by the tool layer, and only then resumed.
+      const adopter = adopterFor(engine, info);
+      if (adopter) {
+        adoptInto(engine, params.sessionId, info, adopter);
+        prepareThenResume(engine, params.sessionId, () => undefined, `a ${info.type} of tab ${adopter.tabId}`);
+        return;
+      }
       // Service workers, shared workers, browser-level iframes, prerenders: known, not tabs. Nothing
       // to prepare; resumed at once.
       engine.sessions.set(params.sessionId, { kind: 'other', targetId: info.targetId });
@@ -607,6 +661,9 @@ function handleBrowserEvent(engine, method, params) {
       const session = engine.sessions.get(params.sessionId);
       if (!session) return;
       engine.sessions.delete(params.sessionId);
+      if (session.kind === 'child' && session.adopted) {
+        emit(listeners.event, { tabId: session.tabId }, 'Target.detachedFromTarget', { sessionId: params.sessionId, targetId: session.targetId });
+      }
       if (session.kind === 'image') {
         engine.image.sessionId = null;
         engine.image.globalObjectId = null;
@@ -800,6 +857,7 @@ export function tabInfo(tabId) {
     targetId: tab.targetId,
     sessionId: tab.sessionId,
     browserContextId: tab.browserContextId,
+    ...(tab.openerTabId != null ? { openerTabId: tab.openerTabId } : {}),
     url: tab.url ?? '',
     ...(tab.createdByG9 ? { createdByG9: true } : {}),
   };
@@ -1040,6 +1098,28 @@ const debuggerApi = {
 
   /** Launched-engine tabs are always attached; there is no banner to take down. */
   async detach() {},
+
+  /**
+   * (3.13) While `on`, the service and shared workers of the tab's browser context become children of
+   * the tab (those running now and those that start later), so its interception and recordings reach
+   * them; tools/netcontrol.js turns it on with Fetch or a recording. → { adopted }
+   */
+  async adoptWorkers(tabId, on = true) {
+    const tab = tabsById.get(tabId);
+    if (!tab || tab.removed) return { adopted: 0 };
+    tab.adoptWorkers = !!on;
+    if (!on) return { adopted: 0 };
+    const engine = engineOf(tab);
+    let adopted = 0;
+    for (const [sid, s] of [...engine.sessions]) {
+      if (s.kind !== 'other') continue;
+      const info = engine.targets.get(s.targetId);
+      if (!ADOPTABLE.has(info?.type) || (info.browserContextId ?? null) !== (tab.browserContextId ?? null)) continue;
+      adoptInto(engine, sid, info, tab);
+      adopted += 1;
+    }
+    return { adopted };
+  },
 
   async sendCommand(tabId, method, params = {}, sessionId = null, { timeoutMs } = {}) {
     const tab = requireTabRecord(tabId);
@@ -1893,4 +1973,10 @@ export const platform = {
   runtime,
   settings,
   downloads,
+  // (3.13) Name resolution on the browser's machine (config.lookup), for the private-address guard.
+  net: {
+    get lookup() {
+      return typeof config.lookup === 'function' ? (host) => config.lookup(host) : null;
+    },
+  },
 };

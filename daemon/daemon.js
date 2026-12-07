@@ -234,6 +234,7 @@ export class Daemon {
 
     // What interrupted Chrome for Testing installs left in G9_HOME/engines (hundreds of MB each).
     this.engines.sweepInstallLeftovers?.().catch(() => {});
+    this.engines.sweepEphemeralProfiles?.().catch(() => {});
     // Engine 2's tool runtime loads in the background; a failure is recorded
     // and reported, never fatal (the extension path must keep working).
     this.engines.init().then(() => {

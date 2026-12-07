@@ -19,7 +19,7 @@
 import { platform } from '../lib/platform.js';
 import { getState, logActivity, forgetDialog } from '../lib/state.js';
 import { inWorld } from '../lib/world.js';
-import { evaluate, send as cdpSend, attachedTabIds, recoverTab, keepAwake, attachIssuesOf, pendingCommands, detach as detachDebugger, detachMany } from '../lib/cdp.js';
+import { evaluate, attachedTabIds, recoverTab, keepAwake, attachIssuesOf, pendingCommands, detach as detachDebugger, detachMany } from '../lib/cdp.js';
 import { bindCallSignal, bindCallDeadline, callSignalFor } from '../lib/humanize.js';
 import { tagCode, codeFor, codedError } from '../lib/errcode.js';
 import * as navwatch from '../lib/navwatch.js';
@@ -49,6 +49,8 @@ import * as issues from './issues.js';
 import * as qa from './qa.js';
 import * as netpin from './netpin.js';
 import * as netrules from './netrules.js';
+import * as netrecord from './netrecord.js';
+import * as netcontrol from './netcontrol.js';
 import * as downloads from './downloads.js';
 
 // ------------------------------------------------------------------- hooks
@@ -332,27 +334,33 @@ export const TOOLS = {
       // tool doing a network thing, and §4.4's budget is spent on definitions,
       // not on actions.
       switch (args.action) {
+        // (3.13) A whole-page recording: explicit start and stop, every body (tools/netrecord.js).
+        case 'record_start': return netrecord.start(tabId, args);
+        case 'record_stop': return netrecord.stop(tabId);
         case 'record_har': return netpin.record(tabId, args);
         case 'pin': return netpin.pin(tabId, args);
         case 'unpin': return netpin.unpin(tabId);
-        case 'pin_status': return netpin.status(tabId);
+        case 'pin_status': return { ...(await netpin.status(tabId)), capture: netrecord.status(tabId) };
 
         // --- deliberate failure injection --------------------------------
+        // Rules, a pinned HAR and the guard share one Fetch session: netpin.refreshFetch decides
+        // what it intercepts after every change, on the page and its child sessions.
         case 'intercept': {
-          // Rules and a pinned HAR share one Fetch session, so only enable it
-          // here when pinning has not already done so — a second Fetch.enable
-          // would reset the patterns the pin is relying on.
-          if (!(await netpin.isPinned(tabId))) await netpin.enableForRules(tabId, args);
-          return netrules.setRules(tabId, args.rules);
+          const set = await netrules.setRules(tabId, args.rules, { append: args.append === true });
+          await netpin.refreshFetch(tabId);
+          return set;
         }
-        case 'intercept_status': return netrules.rulesStatus(tabId);
+        case 'intercept_status': return { ...(await netrules.rulesStatus(tabId)), ...(await netcontrol.guardStatus(tabId)) };
         case 'clear_intercept': {
           const cleared = await netrules.clearRules(tabId);
-          // Leave Fetch on if a HAR is still pinned; it owns the session then.
-          if (!(await netpin.isPinned(tabId))) {
-            await cdpSend(tabId, 'Fetch.disable').catch(() => {});
-          }
+          await netpin.refreshFetch(tabId).catch(() => {});
           return cleared;
+        }
+        // (3.13) Refuse requests to private, loopback and link-local addresses (tools/netcontrol.js).
+        case 'guard': {
+          const set = await netcontrol.setGuard(tabId, { on: args.on !== false, cidrs: args.cidrs ?? [] });
+          await netpin.refreshFetch(tabId);
+          return set;
         }
 
         // --- fetch as the page (3.4) ---------------------------------------

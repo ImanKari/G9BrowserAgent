@@ -5,6 +5,63 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-07 — v3.13.0: record a page once and replay it offline; rules and pins reach frames, workers and popups; the guard; profile delete
+
+**Why.** A website-review consumer drives launched engines over MCP-HTTP and wants a client's site visited ONCE, then
+14 viewports, a width sweep and accessibility checks served from that visit. It could not: `record_har` dropped every
+body starting with `<` (documents, SVG, XML), omitted binary bodies, cut bodies at 512 KB and the HAR at 8 MB, read
+bodies only at export (often evicted), buffered 400 requests; `pin` kept 600 entries in session storage and served
+≤ 512 KB — a pinned replay of a real page served nothing. And a paused request on a CHILD session (a cross-origin frame,
+a worker) was continued unconditionally (events.js), so a strict replay went live and a write filter or private-address
+abort leaked exactly there.
+
+- **`browser_network record_start` / `record_stop`** (`extension/tools/netrecord.js`): an explicit whole-page recording,
+  in memory (never session storage), every body read at `Network.loadingFinished` on its own session — text as text,
+  binary as base64 — bounded by `maxBodyBytes` (10 MB, ≤ 100), `maxTotalBytes` (64 MB, ≤ 512) and `maxEntries` (3000,
+  ≤ 20000), with `leftOut` counting what a bound cut; redirect hops are entries; Chromium's network buffer is raised to
+  match. Nothing before the start is in it (a sign-in POST never is).
+- **`record_har`** exports the recording when the tab has one (24 MB of bodies inline; `savePath` writes the whole HAR on
+  the browser's machine — daemon/router.js — and returns path, bytes, sha256). Without one, the buffer as before, and
+  the result says how to get the whole page.
+- **`pin`**: with no `har` it serves the tab's recording; `harPath` has the daemon read a HAR file (only what
+  `read_file` may read, or a HAR it wrote). The index lives in memory (session storage keeps the counters), up to
+  20000 entries, any body size, base64 bodies served as recorded, a recorded 304 with a body served as 200, recorded
+  failures failed. Matching: the same query VALUES first, then the same keys (`matchQuery` true/false narrows it). A
+  strict pin fails (BlockedByClient) also when serving fails; `Network.setBypassServiceWorker` while pinned. Bug found
+  on the way: the 3.12 seam test's two `?n=1` requests got pages 1 and 2 only because values were ignored; it now pins
+  with `matchQuery:false` and a new test covers the default.
+- **Child sessions** (`extension/tools/netcontrol.js`): every frame, worker and service/shared worker that attaches while
+  the tab intercepts gets the same `Fetch.enable` patterns (and `Network.enable` while recording), sent synchronously
+  from the attach event — on Engine 2 the child is held, so before its first request; its pauses go through the guard,
+  rules and pin and are answered on its session. Engine 2 ADOPTS the context's service workers (browser-level sessions)
+  as children of the tab while it intercepts (`platform.debugger.adoptWorkers`); a removed tab hands them back with
+  `Fetch.disable`, and a pause on a session nobody owns is continued. `netpin.refreshFetch` is now the one place that
+  decides Fetch for pin + rules + guard, on the page and every child.
+- **Rules** (`netrules.js`): `host` (exact or `*.example.test`), `regex` (+ `ignoreCase`), `methods`, `notMethods`,
+  `match:"*"`, and `continue:true` (ends the rules, on to the pin or the network) — an allow-list is continue rules then
+  a catch-all abort. 500 rules (was 40), `intercept append:true`. A tab the page opens inherits its opener's rules and
+  guard before it runs (engine/manager.js `#prepareTab` returns `events.inheritFromOpener`; platform-cdp `tabInfo`
+  gives `openerTabId`).
+- **`browser_network guard`**: fails (`AddressUnreachable`) requests whose host is, or resolves to, 0/8, 10/8, 100.64/10,
+  127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.168/16, 198.18/15, ::, ::1, fc00::/7, fe80::/10 (IPv4-mapped included)
+  or a `cidrs` range, before any rule, on the page and its children, redirects included. Names are resolved by the daemon
+  (`configure({lookup})` → `platform.net.lookup`); the extension refuses literals and localhost only. A rebinding DNS
+  can pass it: the egress proxy is the first layer (`gaps.md`).
+- **Found live** (Edge 158, the new `wholepage` section of `setup/engine2-livetest.mjs`): a cross-origin frame's
+  document and a worker's script are announced on the PARENT session and answered on the child — both were recorded
+  without a body (the script without a status), so the replay's frame and worker were empty. An event that matches
+  nothing under its own session now joins the entry its request id has elsewhere, and a body is looked for on the
+  entry's sessions, then the page and every child. After the fix: two strict replays and a replay from a HAR file render
+  the whole page with zero requests at the server (59/59; har, frames, popup, console sections 81/81).
+- **`browser_engine delete_profile`** and **`launch ephemeral:true`** (a throw-away profile deleted when the engine stops
+  or exits; leftovers swept at daemon start).
+- Not in this release: a headless-only node image (no Selkies desktop, no Engine 1). The full image stays the only
+  published one; a slim one is the next infrastructure step.
+- Docs: `ARCHITECTURE_V2.md` §3.2, `DAEMON_PROTOCOL.md` (files on the browser's machine), `REFERENCE.md`, the network
+  guide (rewritten to stay one screen), `gaps.md` (Engine 1 limits, the guard's DNS), `components-extension.md`,
+  `regression-memory.md`, `overview.md`. Tests: `seam.test.mjs` "(3.13) record a page once and pin it strict …"; `engine2-livetest.mjs --only wholepage` (fixtures
+  in `setup/serve.mjs` `/e2/whole/`).
+
 ## 2026-12-03 — tooling and knowledge, no release: cleanup rule; Chocolatey without the choco CLI
 
 **Why.** Old temp folders and Docker test leftovers filled the owner's system drive until the machine crashed; and the

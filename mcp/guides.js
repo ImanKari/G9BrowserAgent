@@ -232,35 +232,33 @@ long script never passes through your context. A result with \`painting:false\` 
 # The network
 
 ## Reading
-\`browser_network\` (action "list", the default) lists requests: filter with \`filter\` (URL substring),
-\`method\`, \`status\` ("failed" = network error or 4xx/5xx, "pending", or an exact code), \`limit\` (default 50).
-Pass \`requestId\` for one request in full — headers, timing, POST body and response body (\`includeBody\`).
-\`format:"har"\` returns a HAR 1.2 document. \`clear:true\` empties the buffer before a repro.
-Capture begins when the tab is attached: an already-open page showing 0 requests needs a reload
-(\`browser_navigate action:"reload"\`) and a second read.
+\`browser_network\` (action "list") lists requests: \`filter\` (URL substring), \`method\`, \`status\` ("failed",
+"pending", a code), \`limit\`. \`requestId\` = one request in full (headers, timing, bodies); \`format:"har"\`
+a HAR; \`clear:true\` empties the buffer. Capture starts at attach: reload an already-open page.
 
-## Break it on purpose: intercept
-\`action:"intercept" rules:[…]\` makes chosen requests fail, stall or return your body — test the UI on a
-500, a 429 or a timeout. Each rule: \`match\` (URL substring) and one outcome — \`status\` (+ \`body\`,
-\`headers\`), \`abort\` ("TimedOut", "ConnectionRefused", "Failed", …) or \`delayMs\` alone; optional \`method\`,
-\`times\` (fire N times: "the first save fails, the retry succeeds") and \`label\` (named in a response header,
-so an injected 500 is never mistaken for a real one). Example:
-\`[{ "match": "/api/orders", "method": "POST", "status": 500, "times": 1, "label": "first save fails" }]\`.
-\`intercept_status\` shows the rules, \`clear_intercept\` removes them. Rules apply before a pinned HAR.
+## Intercept: fail, stall, mock, allow-list
+\`action:"intercept" rules:[…]\`, first match wins. Match: \`match\` (URL substring, "*" = all), \`host\`
+("*.example.test" = it and its subdomains), \`regex\`, \`method\` / \`methods\` / \`notMethods\`. One outcome:
+\`status\` (+ \`body\`, \`headers\`), \`abort\` ("TimedOut", "BlockedByClient", …), \`continue:true\` (on to a pinned HAR
+or the network) or \`delayMs\`; \`times\` (fire N times), \`label\`. Allow-list = \`continue\` rules, then
+\`{"match":"*","abort":"BlockedByClient"}\`. Up to 500 rules, \`append:true\` adds; \`intercept_status\`, \`clear_intercept\`.
+Rules reach cross-origin frames and workers; tabs the page opens inherit them (launched engines).
+\`guard\` (\`cidrs\`, \`on:false\`) fails requests to private, loopback, link-local, CGNAT addresses first. Names are
+resolved on launched engines only and a rebinding DNS can pass it: an egress proxy refusing private ranges
+(\`browser_engine action:"context" proxy:…\`) is the first layer.
 
-## Freeze the backend: record and pin
-\`record_har\`, then \`pin har:{…}\` serves matching requests from that HAR (\`strict:true\` fails the rest), so a
-remaining difference is the client's; \`unpin\`, \`pin_status\`.
+## Record once, replay offline
+\`record_start\` (\`maxBodyBytes\` 10 MB, \`maxTotalBytes\` 64 MB, \`maxEntries\` 3000), load the page, \`record_stop\`:
+every request between them with every body — document, CSS, JS, fonts, images, frames, workers; \`leftOut\` names
+what a limit cut. \`pin strict:true\` with no har serves it: unmatched requests fail, none reach the network.
+\`record_har savePath:"x.har"\` writes it on the browser's machine, \`pin harPath:"x.har"\` serves it in any tab.
+Matching: method + URL, same query values first, then same keys (\`matchQuery\`); repeats get the next response.
+\`unpin\`, \`pin_status\`.
 
-## Downloads — proof a file was produced
-\`watch_downloads\` BEFORE the click that starts one (each watch starts a fresh list), then \`wait_download\`
-(\`contains\`, \`timeoutMs\`) returns the finished file: name, bytes (launched engines also sha256 and the type
-sniffed from the content). \`downloads\` lists them, \`stop_downloads\` ends the watch. A download that fails
-ends the wait at once with the reason. One that never completes is explained: its state, \`paused\`,
-\`danger\`, bytes, \`stuck.cause\` (dangerous, scanning, paused, no_target — a Save As or "allow automatic
-downloads" prompt —, unfinalised, stalled) and \`stuck.hint\`. Unfinalised = every byte arrived but the browser
-kept the .crdownload: \`recoverPartial:true\` copies the partial to its final name (or \`savePath\`) and says so
-in \`recovery\`; \`removePartial:true\` also deletes the partial. Nothing is deleted without it.
+## Downloads
+\`watch_downloads\` BEFORE the click, then \`wait_download\` (\`contains\`, \`timeoutMs\`): name, bytes (launched engines
+also sha256 and type). \`downloads\` lists, \`stop_downloads\` ends. A stuck one is explained (\`stuck.cause\`,
+\`stuck.hint\`); unfinalised (.crdownload with every byte): \`recoverPartial:true\` (+ \`removePartial\`).
 
 ## Fetch: bytes the page can reach, without the download pipeline
 \`action:"fetch" url:"…"\` (\`method\`, \`headers\`, \`body\`/\`bodyBase64\`) fetches as the page, with the browser's

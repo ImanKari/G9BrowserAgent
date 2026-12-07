@@ -1081,6 +1081,8 @@ export class Router {
     if (tool === 'browser_interact' && args.action === 'upload' && (args.fileData != null || args.fileUrls != null)) {
       ({ args, written } = await this.#materializeUploads(client, handle, args));
     }
+    // (3.13) pin harPath: the daemon reads the HAR on the browser's machine, so megabytes never pass through the agent.
+    if (tool === 'browser_network' && args.action === 'pin' && args.harPath != null) args = await this.#harFromPath(args, target.kind);
     const forward = { ...stripRouting(args), tabId: handle };
     const timeoutMs = timeoutFor(tool, args, this.timeoutMs);
 
@@ -1244,6 +1246,15 @@ export class Router {
   async #finishFiles(tool, args, result, engineKind) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
     const home = this.info?.()?.home ?? null;
+    // (3.13) record_har savePath: the HAR is written here, on the browser's machine; the agent gets where.
+    if (tool === 'browser_network' && args.action === 'record_har' && args.savePath && result.har) {
+      const { har, ...rest } = result;
+      let file = resolveSavePath(args.savePath, home);
+      if (!path.extname(file)) file += '.har';
+      const written = await writeFileAtomic(file, Buffer.from(JSON.stringify(har)));
+      await fsp.realpath(written.path).then((r) => this.seenFiles.add(r), () => {});
+      return { ...rest, saved: true, path: written.path, bytes: written.size, sha256: written.sha256, note: 'Serve it with browser_network action:"pin" harPath:"<this path>" (any tab, any time on this machine).' };
+    }
     if (tool === 'browser_network' && args.action === 'fetch' && typeof result.bytesBase64 === 'string') {
       const { bytesBase64, maxBytes = 256 * 1024, savePath, headers = {}, ...rest } = result;
       const bytes = Buffer.from(bytesBase64, 'base64');
@@ -1741,6 +1752,34 @@ export class Router {
   }
 
   /**
+   * (3.13) pin harPath: read the HAR file here (only what read_file may read: G9BrowserAgent's own folders, or a
+   * file it wrote) and pass it on as `har`. The person's browser receives it over its 64 MiB WebSocket frame.
+   */
+  async #harFromPath(args, engineKind) {
+    const home = this.info?.()?.home ?? null;
+    const asked = resolveSavePath(args.harPath, home);
+    let real;
+    try {
+      real = await readableFile(asked, { home, seen: this.seenFiles });
+    } catch (err) {
+      throw new Error(`harPath: ${asked} cannot be read (${err.code ?? err.message}).`);
+    }
+    if (!real) throw new Error(`harPath must be a file G9BrowserAgent wrote or keeps (under ${path.join(home, 'files')}, downloads or runs); ${asked} is not one.`);
+    const stat = await fsp.stat(real);
+    if (engineKind === 'extension' && stat.size > 44 * 1024 * 1024) {
+      throw new Error(`harPath is ${Math.round(stat.size / 1048576)} MB; the person's browser takes at most 44 MB in one message. Pin it in a launched engine, or record_har with a filter.`);
+    }
+    let har;
+    try {
+      har = JSON.parse(await fsp.readFile(real, 'utf8'));
+    } catch (err) {
+      throw new Error(`harPath: ${real} is not a HAR (JSON): ${err.message}`);
+    }
+    const { harPath: _p, ...rest } = args;
+    return { ...rest, har };
+  }
+
+  /**
    * (3.5) browser_network action:"read_file": a chunk of a file G9BrowserAgent produced or tracked
    * (readableFile), base64 — how an agent on another machine gets a download, a saved fetch or a
    * screenshot off a browser node without docker exec. Walk a big file with offset.
@@ -2233,8 +2272,12 @@ export class Router {
         return this.engines.versions({ download: args.download === true, version: args.version ?? null });
       case 'warm':
         return this.engines.warm({ profile: args.profile ?? 'automation', url: args.url ?? null, browser: args.browser });
+      case 'delete_profile':
+        // (3.13) A profile's folder and metadata; refused while an engine runs it.
+        if (!args.profile) throw new Error('action:"delete_profile" needs profile (a name from the data folder’s profiles).');
+        return this.engines.deleteProfile(String(args.profile));
       default:
-        throw new Error(`Unknown engine action "${action}". Known: launch, list, stop, context, versions, warm, acquire, release.`);
+        throw new Error(`Unknown engine action "${action}". Known: launch, list, stop, context, versions, warm, acquire, release, delete_profile.`);
     }
   }
 

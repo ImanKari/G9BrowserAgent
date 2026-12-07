@@ -104,6 +104,44 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/e2/stats') return sendJson(res, 200, { hits: Object.fromEntries(hits), counter });
+
+  // (3.13) A whole page for record_start … record_stop + strict pin: a document, a stylesheet, an image (binary),
+  // a cross-origin iframe (localhost vs 127.0.0.1: out of process) that fetches, and a dedicated worker that fetches.
+  // Every path is counted, so "zero requests reached the server" during a replay is the server's own word.
+  if (pathname.startsWith('/e2/whole/')) {
+    const other = `http://localhost:${req.socket.localPort}`;
+    const nostore = { 'cache-control': 'no-store' };
+    const send = (type, body) => { res.writeHead(200, { 'content-type': type, ...nostore }); res.end(body); };
+    switch (pathname) {
+      case '/e2/whole/page.html':
+        return send('text/html; charset=utf-8', `<!doctype html><html><head><title>Whole page</title>
+<link rel="stylesheet" href="/e2/whole/style.css"></head><body><h1 id="h">Whole page e2-marker</h1>
+<img id="img" src="/e2/whole/dot.png" alt="dot"><iframe id="fr" src="${other}/e2/whole/frame.html"></iframe>
+<script>
+window.e2whole = { frame: null, worker: null };
+addEventListener('message', (e) => { if (e.data && e.data.frame) window.e2whole.frame = e.data.frame; });
+const w = new Worker('/e2/whole/worker.js');
+w.onmessage = (e) => { window.e2whole.worker = e.data; };
+</script></body></html>`);
+      case '/e2/whole/style.css':
+        return send('text/css; charset=utf-8', '#h { color: rgb(1, 2, 3); }');
+      case '/e2/whole/dot.png': {
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+        return send('image/png', png);
+      }
+      case '/e2/whole/frame.html':
+        return send('text/html; charset=utf-8', `<!doctype html><p>frame</p><script>
+fetch('/e2/whole/frame-data').then((r) => r.text()).then((t) => parent.postMessage({ frame: t }, '*'), (e) => parent.postMessage({ frame: 'ERR ' + e }, '*'));
+</script>`);
+      case '/e2/whole/frame-data':
+        return send('text/plain', 'frame-data-ok');
+      case '/e2/whole/worker.js':
+        return send('text/javascript', "fetch('/e2/whole/worker-data').then((r) => r.text()).then((t) => postMessage(t), (e) => postMessage('ERR ' + e));");
+      case '/e2/whole/worker-data':
+        return send('text/plain', 'worker-data-ok');
+      default:
+    }
+  }
   // Each call answers a new number: a pinned HAR that really served the page
   // shows the OLD number and leaves this counter where it was.
   if (pathname === '/e2/counter') {

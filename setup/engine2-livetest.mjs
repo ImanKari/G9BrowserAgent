@@ -1663,6 +1663,100 @@ async function sectionHar() {
   await must(A, 'browser_network', { action: 'unpin', tabId: tab });
 }
 
+/**
+ * (3.13) Record a real page once (document, stylesheet, image, cross-origin iframe, worker), then replay it with a
+ * strict pin: the page renders whole and the SERVER counts zero requests. Then a HAR file on disk served in another
+ * tab, an allow-list that keeps the frame and worker off the network, the guard, and throw-away profiles.
+ */
+async function sectionWholePage() {
+  const { A } = S;
+  const pageUrl = `${S.web}/e2/whole/page.html`;
+  const wholeHits = async () => Object.entries(await stats()).filter(([p]) => p.startsWith('/e2/whole/')).reduce((n, [, v]) => n + v, 0);
+  const rendered = (tab) => waitFor(async () => {
+    const v = await pageEval(A, tab, 'JSON.stringify({ color: getComputedStyle(document.getElementById("h")).color, img: document.getElementById("img").naturalWidth, frame: window.e2whole && window.e2whole.frame, worker: window.e2whole && window.e2whole.worker })');
+    const o = v ? JSON.parse(v) : null;
+    return o && o.frame && o.worker ? o : null;
+  }, 15_000, 200);
+
+  const tab = (await must(A, 'browser_tabs', { action: 'open', url: 'about:blank' })).tabId;
+  const started = await must(A, 'browser_network', { action: 'record_start', tabId: tab });
+  check(started.recording === true, 'record_start', short(started));
+  await must(A, 'browser_navigate', { action: 'goto', url: pageUrl, tabId: tab });
+  const live = await rendered(tab);
+  check(live?.color === 'rgb(1, 2, 3)' && live.img === 1 && live.frame === 'frame-data-ok' && live.worker === 'worker-data-ok',
+    'live: the page, its stylesheet, image, cross-origin frame and worker all loaded', short(live));
+  const stopped = await must(A, 'browser_network', { action: 'record_stop', tabId: tab });
+  check(stopped.entries >= 7 && !stopped.leftOut, 'record_stop: every request kept, nothing left out', short(stopped));
+  const exp = await must(A, 'browser_network', { action: 'record_har', tabId: tab });
+  const entryOf = (p) => exp.har.log.entries.find((e) => e.request.url.includes(p));
+  check(/e2-marker/.test(entryOf('/page.html')?.response.content.text ?? '') && entryOf('/dot.png')?.response.content.encoding === 'base64'
+    && entryOf('/frame-data')?.response.content.text === 'frame-data-ok' && entryOf('/worker-data')?.response.content.text === 'worker-data-ok',
+  'record_har: the document, the image as base64, the frame\'s and the worker\'s requests with their bodies',
+  short(exp.har.log.entries.map((e) => `${e.response.status} ${e.request.url.replace(/^https?:\/\/[^/]+/, '')} ${e.response.content.encoding ?? ''}${e.response.content.text ? ` ${e.response.content.text.length}b` : ''}`)));
+
+  const pinned = await must(A, 'browser_network', { action: 'pin', strict: true, tabId: tab });
+  check(pinned.source === 'recording' && pinned.responses >= 7, 'pin strict with no har serves the tab\'s recording', short(pinned));
+  const h0 = await wholeHits();
+  for (const round of [1, 2]) {
+    await must(A, 'browser_navigate', { action: 'reload', tabId: tab });
+    const again = await rendered(tab);
+    const h = await wholeHits();
+    check(again?.color === 'rgb(1, 2, 3)' && again.img === 1 && again.frame === 'frame-data-ok' && again.worker === 'worker-data-ok' && h === h0,
+      `replay ${round}: the page renders whole and the server saw zero requests`, short({ page: again, serverHits: `${h0} → ${h}` }));
+  }
+  const ps = await must(A, 'browser_network', { action: 'pin_status', tabId: tab });
+  check(ps.served >= 14 && !ps.lost, 'pin_status counts what both replays were served', short(ps));
+  await must(A, 'browser_network', { action: 'unpin', tabId: tab });
+
+  // A HAR file on the browser's machine, served in another tab by path.
+  const saved = await must(A, 'browser_network', { action: 'record_har', savePath: 'e2-whole', tabId: tab });
+  check(saved.saved === true && /e2-whole\.har$/.test(saved.path) && !saved.har && fs.existsSync(saved.path), 'record_har savePath writes the HAR on the browser\'s machine', short(saved));
+  const tab2 = (await must(A, 'browser_tabs', { action: 'open', url: 'about:blank' })).tabId;
+  const byPath = await must(A, 'browser_network', { action: 'pin', harPath: 'e2-whole.har', strict: true, tabId: tab2 });
+  const h1 = await wholeHits();
+  await must(A, 'browser_navigate', { action: 'goto', url: pageUrl, tabId: tab2 });
+  const fromFile = await rendered(tab2);
+  check(byPath.pinned && fromFile?.frame === 'frame-data-ok' && (await wholeHits()) === h1, 'pin harPath in another tab: whole page, zero server requests', short({ byPath, page: fromFile }));
+  await must(A, 'browser_network', { action: 'unpin', tabId: tab2 });
+
+  // An allow-list: only the page's own host, GET only. The cross-origin frame never reaches the server.
+  const host = new URL(S.web).hostname;
+  await must(A, 'browser_network', { action: 'intercept', tabId: tab2, rules: [
+    { host, methods: ['GET'], continue: true },
+    { match: '*', abort: 'BlockedByClient', label: 'not allowed' },
+  ] });
+  const frameHits = async () => (await stats())['/e2/whole/frame.html'] ?? 0;
+  const f0 = await frameHits();
+  await must(A, 'browser_navigate', { action: 'goto', url: pageUrl, tabId: tab2 });
+  const worker = await waitFor(() => pageEval(A, tab2, 'window.e2whole && window.e2whole.worker'), 10_000, 200);
+  check(worker === 'worker-data-ok' && (await frameHits()) === f0, 'allow-list: the page and its worker load, the other host\'s frame is never requested', short({ worker, frameHits: `${f0} → ${await frameHits()}` }));
+  await must(A, 'browser_network', { action: 'clear_intercept', tabId: tab2 });
+
+  // The guard: the test server is on loopback, so the page itself is refused.
+  const g = await must(A, 'browser_network', { action: 'guard', tabId: tab2 });
+  const p0 = (await stats())['/e2/whole/page.html'] ?? 0;
+  const nav = await A.call('browser_navigate', { action: 'goto', url: pageUrl, tabId: tab2 }, 60_000);
+  const p1 = (await stats())['/e2/whole/page.html'] ?? 0;
+  check(g.guard === true && g.resolvesNames === true && p1 === p0, 'guard: a loopback page is refused before it reaches the server', short({ nav: nav.ok ? nav.data : nav.text, hits: `${p0} → ${p1}` }));
+  await must(A, 'browser_network', { action: 'guard', on: false, tabId: tab2 });
+  await A.call('browser_tabs', { action: 'close', tabId: tab2 });
+  await A.call('browser_tabs', { action: 'close', tabId: tab });
+
+  // Throw-away profiles, and deleting one.
+  const eph = await must(A, 'browser_engine', { action: 'launch', ephemeral: true }, 'launch ephemeral', 180_000);
+  const ephDir = path.join(S.home, 'profiles', eph.profile ?? '');
+  check(/^ephemeral-/.test(eph.profile ?? '') && fs.existsSync(ephDir), 'launch ephemeral:true: a throw-away profile', short({ profile: eph.profile }));
+  await must(A, 'browser_engine', { action: 'stop', engineId: eph.engineId });
+  const gone = await waitFor(() => !fs.existsSync(ephDir), 15_000, 250);
+  check(gone, 'its profile is deleted when the engine stops', ephDir);
+  const kept = await must(A, 'browser_engine', { action: 'launch', profile: 'e2-delete-me' }, 'launch e2-delete-me', 180_000);
+  const refused = await A.call('browser_engine', { action: 'delete_profile', profile: 'e2-delete-me' });
+  await must(A, 'browser_engine', { action: 'stop', engineId: kept.engineId });
+  const del = await must(A, 'browser_engine', { action: 'delete_profile', profile: 'e2-delete-me' });
+  check(!refused.ok && /Stop that engine first/.test(refused.text) && del.removed === true && !fs.existsSync(path.join(S.home, 'profiles', 'e2-delete-me')),
+    'delete_profile: refused while running, removes it after the stop', short({ refused: refused.text, del }));
+}
+
 function loginSpec(id) {
   const css = (sel) => ({ locators: [{ kind: 'css', css: sel }] });
   return {
@@ -2755,6 +2849,7 @@ try {
   await run('savebytes', 'page bytes saved by fetch (blob:, data:, ref, selector, canvas), no download pipeline', sectionSaveBytes);
   await run('popup', 'a page-opened window (window.open, target=_blank)', sectionPopup);
   await run('har', 'record_har, pin, strict', sectionHar);
+  await run('wholepage', '(3.13) record a page once, replay it strict with zero server requests; allow-list, guard, ephemeral profiles', sectionWholePage);
   await run('recording', 'record start/stop + replay; FlowSpec import + replay', sectionRecording);
   await run('video', 'issue + video with frames and pointer-track.json', sectionIssueVideo);
   await run('agents', 'two agents: ownership, reads, release on disconnect', sectionTwoAgents);

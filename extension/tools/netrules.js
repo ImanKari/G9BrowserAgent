@@ -18,7 +18,12 @@
  *
  * A rule matches on method and a URL substring, and then either fulfils the
  * request with a status/body you chose, fails it with a network-level error, or
- * delays it. Deliberately NOT a general rewriting language: no regex captures,
+ * delays it. (3.13) It may also match a host (exact, or `*.example.test` for the
+ * domain and its subdomains), a regular expression over the URL, a method list
+ * (`methods`) or everything but some (`notMethods`), and `continue: true` ends the
+ * rules for that request and lets it go on (to a pinned HAR, else the network):
+ * with a catch-all `abort` after it, that is an allow-list. First match wins.
+ * Deliberately NOT a general rewriting language: no regex captures,
  * no scripting, no header arithmetic. A test that needs those is describing a
  * different backend, and the honest way to test against a different backend is
  * to point at one.
@@ -58,8 +63,11 @@ function exclusive(tabId, fn) {
   return run;
 }
 
-/** More than this and the rule set is a mock server, which is not what this is. */
-const MAX_RULES = 40;
+/**
+ * (3.13) 500, was 40: an allow-list of a site's hosts and paths is a long list of `continue` rules,
+ * and the rules are only walked until the first match. More than this is a mock server.
+ */
+const MAX_RULES = 500;
 
 /** A stall long enough to trip any real timeout without hanging a suite. */
 const MAX_DELAY_MS = 60_000;
@@ -84,12 +92,12 @@ const ERROR_REASONS = new Set([
  * the worst outcome here: the test passes, the error path was never exercised,
  * and nobody finds out until production.
  */
-export function normaliseRules(rules) {
+export function normaliseRules(rules, { already = 0 } = {}) {
   if (!Array.isArray(rules) || rules.length === 0) {
-    throw new Error('action:"intercept" needs a non-empty "rules" array. Each rule needs at least "match".');
+    throw new Error('action:"intercept" needs a non-empty "rules" array. Each rule needs "match", "host" or "regex".');
   }
-  if (rules.length > MAX_RULES) {
-    throw new Error(`${rules.length} rules is more than this is for (max ${MAX_RULES}). Point the app at a mock server instead.`);
+  if (rules.length + already > MAX_RULES) {
+    throw new Error(`${rules.length + already} rules is more than this is for (max ${MAX_RULES}). Point the app at a mock server instead.`);
   }
 
   return rules.map((rule, i) => {
@@ -97,20 +105,43 @@ export function normaliseRules(rules) {
     if (!rule || typeof rule !== 'object') throw new Error(`${where} is not an object.`);
 
     const match = typeof rule.match === 'string' ? rule.match.trim() : '';
-    if (!match) throw new Error(`${where} needs "match" — a substring of the URL, e.g. "/api/orders".`);
+    const host = typeof rule.host === 'string' ? rule.host.trim().toLowerCase() : '';
+    const regex = typeof rule.regex === 'string' ? rule.regex : '';
+    if (!match && !host && !regex) {
+      throw new Error(`${where} needs "match" (a URL substring, e.g. "/api/orders", or "*" for every request), "host" or "regex".`);
+    }
+    if (host && !/^(\*\.)?[a-z0-9.\-:\[\]]+$/.test(host)) throw new Error(`${where} host "${rule.host}" is not a host name (e.g. "api.example.test" or "*.example.test").`);
+    if (regex) {
+      try {
+        new RegExp(regex, rule.ignoreCase ? 'i' : '');
+      } catch (err) {
+        throw new Error(`${where} regex is not a valid regular expression: ${err.message}`);
+      }
+    }
 
     const method = rule.method ? String(rule.method).toUpperCase() : null;
+    const listOf = (v, name) => {
+      if (v == null) return null;
+      if (!Array.isArray(v) || !v.length) throw new Error(`${where} ${name} must be a non-empty array of methods, e.g. ["GET","HEAD"].`);
+      return v.map((m) => String(m).toUpperCase());
+    };
+    const methods = listOf(rule.methods, 'methods');
+    const notMethods = listOf(rule.notMethods, 'notMethods');
 
     const hasFulfil = rule.status != null || rule.body != null || rule.headers != null;
     const hasAbort = rule.abort != null && rule.abort !== false;
     const hasDelay = rule.delayMs != null;
+    const hasContinue = rule.continue === true;
 
     if (hasFulfil && hasAbort) {
       throw new Error(`${where} both fulfils and aborts. A request gets one outcome; pick "status"/"body" or "abort".`);
     }
-    if (!hasFulfil && !hasAbort && !hasDelay) {
+    if (hasContinue && (hasFulfil || hasAbort)) {
+      throw new Error(`${where} both continues and ${hasAbort ? 'aborts' : 'fulfils'}. A request gets one outcome.`);
+    }
+    if (!hasFulfil && !hasAbort && !hasDelay && !hasContinue) {
       throw new Error(
-        `${where} does nothing. Give it "status" (e.g. 500), "abort" (e.g. "TimedOut"), or "delayMs".`,
+        `${where} does nothing. Give it "status" (e.g. 500), "abort" (e.g. "TimedOut"), "delayMs", or "continue": true.`,
       );
     }
 
@@ -140,8 +171,14 @@ export function normaliseRules(rules) {
     const effectiveStatus = status ?? (rule.body != null ? 200 : null);
 
     return {
-      match,
+      match: match || null,
+      host: host || null,
+      regex: regex || null,
+      ignoreCase: !!rule.ignoreCase,
       method,
+      methods,
+      notMethods,
+      continue: hasContinue,
       status: effectiveStatus,
       body: rule.body != null ? String(rule.body) : null,
       headers,
@@ -154,13 +191,27 @@ export function normaliseRules(rules) {
   });
 }
 
-export async function setRules(tabId, rules) {
-  const normalised = normaliseRules(rules);
-  await exclusive(tabId, () => session().set({ [KEY(tabId)]: { rules: normalised, at: Date.now() } }));
+/** Replace the tab's rules, or (3.13) `append` them after the ones it has. */
+export async function setRules(tabId, rules, { append = false } = {}) {
+  const all = await exclusive(tabId, async () => {
+    const current = append ? (await rulesOf(tabId))?.rules ?? [] : [];
+    const list = [...current, ...normaliseRules(rules, { already: current.length })];
+    await session().set({ [KEY(tabId)]: { rules: list, at: Date.now() } });
+    return list;
+  });
   return {
     intercepting: true,
-    rules: normalised.map(summarise),
+    ...(append ? { appended: rules.length } : {}),
+    rules: all.length > 60 ? `${all.length} rules (intercept_status lists them)` : all.map(summarise),
   };
+}
+
+/** (3.13) Copy the rules of `fromTabId` to `toTabId` — a tab the page opened inherits its opener's. */
+export async function copyRules(fromTabId, toTabId) {
+  const state = await rulesOf(fromTabId);
+  if (!state?.rules?.length) return false;
+  await exclusive(toTabId, () => session().set({ [KEY(toTabId)]: { rules: state.rules.map((r) => ({ ...r, fired: 0 })), at: Date.now(), inheritedFrom: fromTabId } }));
+  return true;
 }
 
 export async function clearRules(tabId) {
@@ -202,10 +253,20 @@ export function pick(tabId, method, url) {
     const upper = String(method ?? '').toUpperCase();
     const target = String(url ?? '');
 
+    let host = null;
     for (const rule of state.rules) {
       if (rule.times != null && rule.fired >= rule.times) continue;
       if (rule.method && rule.method !== upper) continue;
-      if (!target.includes(rule.match)) continue;
+      if (rule.methods && !rule.methods.includes(upper)) continue;
+      if (rule.notMethods && rule.notMethods.includes(upper)) continue;
+      if (rule.match && rule.match !== '*' && !target.includes(rule.match)) continue;
+      if (rule.host) {
+        if (host == null) {
+          try { host = new URL(target).hostname.toLowerCase(); } catch { host = ''; }
+        }
+        if (!hostMatches(rule.host, host)) continue;
+      }
+      if (rule.regex && !regexOf(rule).test(target)) continue;
 
       rule.fired += 1;
       await session().set({ [KEY(tabId)]: state });
@@ -215,18 +276,56 @@ export function pick(tabId, method, url) {
   });
 }
 
+/** "api.example.test" exactly, or "*.example.test" = example.test and every subdomain. */
+export function hostMatches(pattern, host) {
+  if (pattern.startsWith('*.')) {
+    const base = pattern.slice(2);
+    return host === base || host.endsWith(`.${base}`);
+  }
+  return host === pattern;
+}
+
+const compiled = new Map();
+function regexOf(rule) {
+  const key = `${rule.ignoreCase ? 'i' : ''}/${rule.regex}`;
+  let re = compiled.get(key);
+  if (!re) {
+    re = new RegExp(rule.regex, rule.ignoreCase ? 'i' : '');
+    compiled.set(key, re);
+    if (compiled.size > 1000) compiled.delete(compiled.keys().next().value);
+  }
+  return re;
+}
+
 function summarise(rule) {
+  if (rule.continue) {
+    return {
+      ...where(rule),
+      action: rule.delayMs ? `continue after ${rule.delayMs}ms` : 'continue',
+      fired: rule.fired,
+      limit: rule.times ?? 'every time',
+      label: rule.label,
+    };
+  }
   const action = rule.abort
     ? `abort ${rule.abort}`
     : rule.status != null
       ? `respond ${rule.status}`
       : `delay ${rule.delayMs}ms`;
   return {
-    match: rule.match,
-    method: rule.method ?? 'ANY',
+    ...where(rule),
     action: rule.delayMs && !rule.abort && rule.status == null ? action : (rule.delayMs ? `${action} after ${rule.delayMs}ms` : action),
     fired: rule.fired,
     limit: rule.times ?? 'every time',
     label: rule.label,
+  };
+}
+
+function where(rule) {
+  return {
+    ...(rule.match ? { match: rule.match } : {}),
+    ...(rule.host ? { host: rule.host } : {}),
+    ...(rule.regex ? { regex: rule.regex } : {}),
+    method: rule.methods ? rule.methods.join('|') : rule.notMethods ? `not ${rule.notMethods.join('|')}` : rule.method ?? 'ANY',
   };
 }

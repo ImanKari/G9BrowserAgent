@@ -873,7 +873,7 @@ await test('Node: paused requests are answered while Stop is on; rules, pins, fr
       request: { method: 'GET', url: `https://shop.example.test/api/page?n=${n}` },
       response: { status: 200, headers: [], content: { mimeType: 'application/json', text: `{"page":${n}}` } },
     });
-    await runtime.runTool('browser_network', { tabId: tab.id, action: 'pin', har: { log: { entries: [entry(1), entry(2)] } } });
+    await runtime.runTool('browser_network', { tabId: tab.id, action: 'pin', matchQuery: false, har: { log: { entries: [entry(1), entry(2)] } } });
     pause('P4', 'https://shop.example.test/api/page?n=1');
     pause('P5', 'https://shop.example.test/api/page?n=1');
     await until(() => answers('P4').length && answers('P5').length, 'both pinned pauses answered');
@@ -963,6 +963,194 @@ await test('Node: paused requests are answered while Stop is on; rules, pins, fr
     await cdp.ensureDomain(tab.id, 'Accessibility');
     assert.equal(enables(), 2, 'enabled again after the detach');
   } finally {
+    if (typeof off === 'function') off();
+  }
+  return undefined;
+});
+
+await test('(3.13) Node: record a page once and pin it strict; child sessions, allow-lists, popups and the guard', async () => {
+  if (needsSmoke()) return needsSmoke();
+  const { runtime, cdpPlatform, engine } = smoke;
+  const events = await import(pathToFileURL(join(EXT, 'tools', 'events.js')).href);
+  const netcontrol = await import(pathToFileURL(join(EXT, 'tools', 'netcontrol.js')).href);
+  const off = cdpPlatform.platform.debugger.onEvent(events.onCdpEvent);
+  const until = async (fn, what, ms = 3000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const v = await fn();
+      if (v) return v;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  const html = '<!doctype html><html><body>Hi</body></html>';
+  const bodies = { R1: { body: html, base64Encoded: false }, R2: { body: 'd09GMgAB', base64Encoded: true }, R3: { body: 'console.log(1)', base64Encoded: false } };
+  const before = engine.override;
+  engine.override = (method, params) => {
+    if (method === 'Network.getResponseBody') {
+      if (!bodies[params.requestId]) throw new Error('No resource with given identifier found');
+      return bodies[params.requestId];
+    }
+    return before ? before(method, params) : undefined;
+  };
+  const nw = (tool) => (args) => runtime.runTool(tool, args);
+  const net = nw('browser_network');
+  try {
+    const tab = await cdpPlatform.createTab('smoke', null, 'https://site.example.test/');
+    const page = cdpPlatform.tabInfo(tab.id).sessionId;
+    const answers = (id) => engine.sent.filter((s) => s.params?.requestId === id && /^Fetch\.(fulfill|continue|fail)Request$/.test(s.method));
+    const answered = async (id) => (await until(() => answers(id).length && answers(id), `an answer to ${id}`))[0];
+    const pause = (requestId, url, method = 'GET', session = page) => engine.emit('Fetch.requestPaused', { requestId, request: { url, method } }, session);
+    const ev = (m, p, s = page) => engine.emit(m, p, s);
+
+    // Nothing before the start is recorded (a sign-in POST made earlier never is).
+    ev('Network.requestWillBeSent', { requestId: 'R0', request: { url: 'https://site.example.test/login', method: 'POST', headers: {} }, type: 'XHR', timestamp: 0.5, wallTime: 999 });
+    const started = await net({ tabId: tab.id, action: 'record_start' });
+    assert.equal(started.recording, true);
+    assert.equal(started.maxBodyBytes, 10 * 1024 * 1024);
+    // A redirect hop, the document, a font (binary) and a cross-origin frame's script on its own session.
+    ev('Network.requestWillBeSent', { requestId: 'R1', request: { url: 'http://site.example.test/', method: 'GET', headers: {} }, type: 'Document', timestamp: 1, wallTime: 1000 });
+    ev('Network.requestWillBeSent', {
+      requestId: 'R1', request: { url: 'https://site.example.test/', method: 'GET', headers: {} }, type: 'Document', timestamp: 1.1, wallTime: 1000.1,
+      redirectResponse: { status: 301, statusText: 'Moved', headers: { Location: 'https://site.example.test/' }, mimeType: '' },
+    });
+    ev('Network.responseReceived', { requestId: 'R1', response: { status: 200, statusText: 'OK', headers: { 'content-type': 'text/html', 'content-encoding': 'br' }, mimeType: 'text/html' } });
+    ev('Network.loadingFinished', { requestId: 'R1', timestamp: 1.2, encodedDataLength: 40 });
+    ev('Network.requestWillBeSent', { requestId: 'R2', request: { url: 'https://cdn.example.test/f.woff2', method: 'GET', headers: {} }, type: 'Font', timestamp: 1.3, wallTime: 1000.3 });
+    ev('Network.responseReceived', { requestId: 'R2', response: { status: 200, headers: { 'content-type': 'font/woff2' }, mimeType: 'font/woff2' } });
+    ev('Network.loadingFinished', { requestId: 'R2', timestamp: 1.4, encodedDataLength: 6 });
+    engine.emit('Target.attachedToTarget', { sessionId: 'CH-1', targetInfo: { targetId: 'CF-1', type: 'iframe', url: 'https://embed.example.test/' }, waitingForDebugger: true }, page);
+    assert.ok(engine.sent.some((s) => s.method === 'Network.enable' && s.sessionId === 'CH-1'), 'a frame attaching during a recording captures its network');
+    ev('Network.requestWillBeSent', { requestId: 'R3', request: { url: 'https://embed.example.test/e.js', method: 'GET', headers: {} }, type: 'Script', timestamp: 1.5, wallTime: 1000.5 }, 'CH-1');
+    ev('Network.responseReceived', { requestId: 'R3', response: { status: 200, headers: { 'content-type': 'text/javascript' }, mimeType: 'text/javascript' } }, 'CH-1');
+    ev('Network.loadingFinished', { requestId: 'R3', timestamp: 1.6, encodedDataLength: 14 }, 'CH-1');
+    const stopped = await net({ tabId: tab.id, action: 'record_stop' });
+    assert.equal(stopped.recording, false);
+    assert.equal(stopped.entries, 4, 'the redirect hop, the document, the font and the frame script');
+    assert.equal(stopped.leftOut, undefined, 'nothing left out');
+    // After the stop nothing more is recorded.
+    ev('Network.requestWillBeSent', { requestId: 'R9', request: { url: 'https://site.example.test/late', method: 'GET', headers: {} }, type: 'XHR', timestamp: 2, wallTime: 1001 });
+
+    const exported = await net({ tabId: tab.id, action: 'record_har' });
+    assert.equal(exported.source, 'recording');
+    const byUrl = (u, status) => exported.har.log.entries.find((e) => e.request.url === u && (status == null || e.response.status === status));
+    assert.equal(byUrl('http://site.example.test/', 301).response.redirectURL, 'https://site.example.test/');
+    assert.equal(byUrl('https://site.example.test/', 200).response.content.text, html, 'the document body, which used to be dropped');
+    assert.equal(byUrl('https://cdn.example.test/f.woff2').response.content.encoding, 'base64', 'binary bodies as base64');
+    assert.equal(byUrl('https://embed.example.test/e.js')._g9.child, true);
+    assert.ok(!exported.har.log.entries.some((e) => /login|late/.test(e.request.url)), 'only what was between start and stop');
+
+    // Pin this tab's recording, strict: everything is served, nothing goes out.
+    const pinned = await net({ tabId: tab.id, action: 'pin', strict: true });
+    assert.equal(pinned.source, 'recording');
+    assert.equal(pinned.responses, 4);
+    assert.ok(engine.sent.some((s) => s.method === 'Fetch.enable' && s.sessionId === 'CH-1'), 'the frame is intercepted too');
+    pause('P1', 'http://site.example.test/');
+    assert.equal((await answered('P1')).params.responseCode, 301);
+    pause('P2', 'https://site.example.test/');
+    const doc = await answered('P2');
+    assert.equal(Buffer.from(doc.params.body, 'base64').toString(), html);
+    assert.ok(!doc.params.responseHeaders.some((h) => /content-encoding/i.test(h.name)), 'the body is served decoded, without its encoding header');
+    pause('P3', 'https://cdn.example.test/f.woff2');
+    assert.equal((await answered('P3')).params.body, 'd09GMgAB', 'a binary body is served as recorded');
+    pause('P4', 'https://tracker.example.test/pixel');
+    const blocked = await answered('P4');
+    assert.equal(blocked.method, 'Fetch.failRequest');
+    assert.equal(blocked.params.errorReason, 'BlockedByClient', 'strict: an unrecorded request never reaches the network');
+    pause('P5', 'https://embed.example.test/e.js', 'GET', 'CH-1');
+    const framed = await answered('P5');
+    assert.equal(framed.sessionId, 'CH-1', 'a child session\'s pause is answered on that session');
+    assert.equal(Buffer.from(framed.params.body, 'base64').toString(), 'console.log(1)', 'and served from the pin, not continued live');
+    pause('P6', 'https://site.example.test/');
+    assert.equal(Buffer.from((await answered('P6')).params.body, 'base64').toString(), html, 'a reload gets the last response again');
+    await until(async () => (await net({ tabId: tab.id, action: 'pin_status' })).served === 5, 'served counted');
+    await net({ tabId: tab.id, action: 'unpin' });
+
+    // Query values first, then keys: ?n=2 gets page 2 even when asked first.
+    const entry = (n) => ({ request: { method: 'GET', url: `https://site.example.test/api?n=${n}` }, response: { status: 200, headers: [], content: { text: `p${n}` } } });
+    await net({ tabId: tab.id, action: 'pin', har: { log: { entries: [entry(1), entry(2)] } } });
+    pause('Q1', 'https://site.example.test/api?n=2');
+    assert.equal(Buffer.from((await answered('Q1')).params.body, 'base64').toString(), 'p2');
+    pause('Q2', 'https://site.example.test/api?n=7');
+    assert.equal(Buffer.from((await answered('Q2')).params.body, 'base64').toString(), 'p1', 'an unknown value falls back to the same keys');
+    await net({ tabId: tab.id, action: 'unpin' });
+    await net({ tabId: tab.id, action: 'pin', matchQuery: true, har: { log: { entries: [entry(1)] } } });
+    pause('Q3', 'https://site.example.test/api?n=7');
+    assert.equal((await answered('Q3')).method, 'Fetch.continueRequest', 'matchQuery:true: values must match');
+    await net({ tabId: tab.id, action: 'unpin' });
+
+    // An allow-list: continue rules, then a catch-all abort; methods, host and regex.
+    await net({ tabId: tab.id, action: 'intercept', rules: [
+      { host: '*.example.test', methods: ['GET', 'HEAD'], continue: true },
+      { match: '*', abort: 'BlockedByClient', label: 'not allowed' },
+    ] });
+    pause('A1', 'https://a.example.test/x');
+    assert.equal((await answered('A1')).method, 'Fetch.continueRequest');
+    pause('A2', 'https://a.example.test/x', 'POST');
+    assert.equal((await answered('A2')).params.errorReason, 'BlockedByClient');
+    pause('A3', 'https://example.test.evil.test/');
+    assert.equal((await answered('A3')).params.errorReason, 'BlockedByClient', 'host matching is not a substring match');
+    // A worker that attaches now is intercepted from its first request.
+    engine.emit('Target.attachedToTarget', { sessionId: 'WK-1', targetInfo: { targetId: 'WT-1', type: 'worker', url: 'https://site.example.test/w.js' }, waitingForDebugger: true }, page);
+    assert.ok(engine.sent.some((s) => s.method === 'Fetch.enable' && s.sessionId === 'WK-1'), 'a worker gets Fetch.enable before it runs');
+    pause('A4', 'https://collect.other.test/beacon', 'POST', 'WK-1');
+    const workerAbort = await answered('A4');
+    assert.equal(workerAbort.sessionId, 'WK-1');
+    assert.equal(workerAbort.params.errorReason, 'BlockedByClient', 'the rules reach the worker');
+    const appended = await net({ tabId: tab.id, action: 'intercept', append: true, rules: [{ regex: '/api/v[0-9]+/', notMethods: ['GET'], status: 418 }] });
+    assert.equal(appended.rules.length, 3);
+    await net({ tabId: tab.id, action: 'clear_intercept' });
+    assert.ok(engine.sent.some((s) => s.method === 'Fetch.disable' && s.sessionId === 'WK-1'), 'clearing the rules switches the children off too');
+    await net({ tabId: tab.id, action: 'intercept', rules: [{ regex: '/api/v[0-9]+/', notMethods: ['GET'], status: 418 }] });
+    pause('A5', 'https://site.example.test/api/v2/save', 'POST');
+    assert.equal((await answered('A5')).params.responseCode, 418);
+    pause('A6', 'https://site.example.test/api/v2/save', 'GET');
+    assert.equal((await answered('A6')).method, 'Fetch.continueRequest');
+    await assert.rejects(net({ tabId: tab.id, action: 'intercept', rules: [{ regex: '([' , abort: true }] }), /not a valid regular expression/);
+    await assert.rejects(net({ tabId: tab.id, action: 'intercept', rules: [{ match: '/x', continue: true, status: 500 }] }), /one outcome/);
+
+    // A tab the page opens inherits the rules (engine/manager.js #prepareTab calls this while it is held).
+    const popup = await cdpPlatform.createTab('smoke', null, 'about:blank');
+    assert.equal(await events.inheritFromOpener(popup.id, tab.id), true);
+    assert.ok(engine.sent.some((s) => s.method === 'Fetch.enable' && s.sessionId === cdpPlatform.tabInfo(popup.id).sessionId), 'the popup is intercepted before it runs');
+    pause('A7', 'https://site.example.test/api/v3/x', 'PUT', cdpPlatform.tabInfo(popup.id).sessionId);
+    assert.equal((await answered('A7')).params.responseCode, 418, 'with the opener\'s rules');
+    await net({ tabId: tab.id, action: 'clear_intercept' });
+
+    // The guard: private, loopback, CGNAT, mapped and extra ranges; names through the daemon's resolver.
+    cdpPlatform.configure({ lookup: async (h) => (h === 'intranet.example.test' ? ['192.168.1.4'] : ['198.51.100.7']) });
+    const g = await net({ tabId: tab.id, action: 'guard', cidrs: ['203.0.113.0/24'] });
+    assert.equal(g.guard, true);
+    assert.equal(g.resolvesNames, true);
+    for (const [id, url] of [['G1', 'http://10.1.2.3/'], ['G2', 'http://[::1]:8080/'], ['G3', 'https://203.0.113.9/'], ['G4', 'http://100.64.0.1/'],
+      ['G5', 'https://intranet.example.test/'], ['G6', 'http://[::ffff:127.0.0.1]/'], ['G7', 'http://localhost:3000/']]) {
+      pause(id, url);
+      assert.equal((await answered(id)).params.errorReason, 'AddressUnreachable', `${url} is refused`);
+    }
+    pause('G8', 'https://public.example.test/');
+    assert.equal((await answered('G8')).method, 'Fetch.continueRequest');
+    assert.equal(netcontrol.privateRange('172.31.255.255'), '172.16.0.0/12');
+    assert.equal(netcontrol.privateRange('172.32.0.1'), null);
+    assert.equal(netcontrol.privateRange('fe80::1'), 'fe80::/10');
+    assert.equal((await net({ tabId: tab.id, action: 'intercept_status' })).blocked, 7);
+    // A service worker of the tab's context (attached at the browser level) becomes the tab's child while it intercepts.
+    engine.emit('Target.attachedToTarget', { sessionId: 'SW-1', targetInfo: { targetId: 'SWT-1', type: 'service_worker', url: 'https://site.example.test/sw.js', browserContextId: 'DEFAULT' }, waitingForDebugger: true });
+    assert.ok(engine.sent.some((s) => s.method === 'Fetch.enable' && s.sessionId === 'SW-1'), 'the service worker is intercepted');
+    await until(() => engine.sent.some((s) => s.method === 'Runtime.runIfWaitingForDebugger' && s.sessionId === 'SW-1'), 'and then resumed');
+    const fetchAt = engine.sent.findIndex((s) => s.method === 'Fetch.enable' && s.sessionId === 'SW-1');
+    const resumeAt = engine.sent.findIndex((s) => s.method === 'Runtime.runIfWaitingForDebugger' && s.sessionId === 'SW-1');
+    assert.ok(fetchAt < resumeAt, 'armed before it runs');
+    pause('G9', 'http://10.9.9.9/', 'GET', 'SW-1');
+    const sw = await answered('G9');
+    assert.equal(sw.sessionId, 'SW-1');
+    assert.equal(sw.params.errorReason, 'AddressUnreachable', 'the guard reaches the service worker');
+    await assert.rejects(net({ tabId: tab.id, action: 'guard', cidrs: ['10.0.0.0/33'] }), /prefix length/);
+    const disables = engine.sent.filter((s) => s.method === 'Fetch.disable' && s.sessionId === page).length;
+    await net({ tabId: tab.id, action: 'guard', on: false });
+    assert.equal(engine.sent.filter((s) => s.method === 'Fetch.disable' && s.sessionId === page).length, disables + 1, 'nothing left to intercept: Fetch off');
+  } finally {
+    engine.override = before;
+    cdpPlatform.configure({ lookup: null });
     if (typeof off === 'function') off();
   }
   return undefined;

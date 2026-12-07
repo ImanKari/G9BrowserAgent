@@ -87,7 +87,7 @@ G9BrowserAgent/
 │   │   ├── events.js             CDP event fan-out (console, network, recorder, dialogs, frames)
 │   │   ├── tabs.js               target resolution, listTabs, attach, popout, handoffExport, ensureFront
 │   │   ├── snapshot.js  interact.js  inspect.js  observe.js  navigate.js  capture.js  diagnose.js
-│   │   ├── emulate.js   record.js    replay.js   qa.js       netpin.js   netrules.js  downloads.js
+│   │   ├── emulate.js   record.js    replay.js   qa.js       netpin.js   netrules.js  downloads.js  netrecord.js  netcontrol.js
 │   │   ├── issues.js
 │   │   ├── jobs.js  fetch.js  batch.js   (3.4) evaluate jobs, fetch as the page, step batches
 │   │   └── target.js  setvalue.js         (3.5) interaction targets by role/name/selector; set_value and drag to a position

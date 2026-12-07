@@ -66,6 +66,11 @@ const debuggerApi = {
     }
   },
 
+  /** (3.13) Service workers are not children of a tab here (platform-cdp adopts them on Engine 2). */
+  async adoptWorkers() {
+    return { adopted: 0, supported: false };
+  },
+
   async detach(tabId, { timeoutMs = null } = {}) {
     await withDeadline(api().debugger.detach({ tabId }), timeoutMs, 'debugger.detach');
   },
@@ -855,4 +860,6 @@ export const platform = {
   runtime,
   settings,
   downloads,
+  // (3.13) An extension has no resolver: the guard refuses IP literals and localhost only (tools/netcontrol.js).
+  net: { lookup: null },
 };

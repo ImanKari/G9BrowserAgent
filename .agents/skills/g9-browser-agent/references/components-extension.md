@@ -160,6 +160,12 @@ not be broken.
   in flight (2.0.2). Issue video is a screencast consumer and stores `pointer-track.json`
   (`g9-pointer/1`). `diagnose health` caps findings per severity (30/20/10); `performance` returns
   aggregates only.
+- **(3.13) `tools/netrecord.js`** — the whole-page recording (`record_start`/`record_stop`): in memory, never session
+  storage; bodies read at `Network.loadingFinished` on the session they came from; bounded per body, in total and in
+  entries, with `leftOut` counted; redirect hops are entries. **`tools/netcontrol.js`** — child sessions (frames,
+  workers, adopted service workers) get the tab's `Fetch.enable` patterns and, while recording, `Network.enable`,
+  synchronously from `Target.attachedToTarget` (held on Engine 2, racy on Engine 1); the private-address guard.
+  `netpin.refreshFetch` is the ONE place that decides Fetch for pin + rules + guard; the pin's index is in memory.
 
 ## 6.4 `extension/humanize/` — the pure library
 

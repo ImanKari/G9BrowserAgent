@@ -227,6 +227,11 @@ the sha256 and either writes `savePath` — absolute, or relative to `<G9_HOME>/
 bounded by `maxBytes`), `browser_screenshot savePath` (written there; `thumbnail:true` returns a small
 viewport JPEG instead of the image), and the extension's downloads (`wait_download`, `downloads`: the
 final `path` and, when the daemon can read the file, `sha256` and `file` with `source:'disk (daemon)'`).
+***(3.13)*** Two more: `browser_network record_har savePath` (the engine returns the HAR; the daemon writes it —
+`.har` added when the name has no extension — and returns `path`, `bytes`, `sha256` instead of the HAR) and `pin
+harPath` (the daemon reads the file — only what `read_file` may read, or a HAR it wrote — and forwards it as `har`; at
+most 44 MB to the extension, whose WebSocket frame is 64 MiB). `browser_engine delete_profile` and `launch
+ephemeral:true` are answered by the daemon's engine manager.
 
 ***(3.5)*** **Argument names are checked.** An argument the tool's schema (`mcp/tools.js`) does not
 list is refused before anything runs — `"<tool> does not take "x" (did you mean "y"?); nothing was

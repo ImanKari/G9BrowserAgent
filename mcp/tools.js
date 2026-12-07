@@ -76,12 +76,13 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        action: str('What to do.', { enum: ['launch', 'list', 'stop', 'context', 'versions', 'warm', 'acquire', 'release'], default: 'list' }),
+        action: str('What to do.', { enum: ['launch', 'list', 'stop', 'context', 'versions', 'warm', 'acquire', 'release', 'delete_profile'], default: 'list' }),
         lease: bool('For launch: hold this engine for your session (release it with action:"release"; a disconnect releases it too).', false),
         stopWhenReleased: bool('For launch with lease:true: the daemon stops this engine once every holder has released it and no agent owns a tab in it.', false),
         browser: str('For launch/warm: which browser. "auto" = pinned Chrome for Testing if installed, else Edge, else Chrome.', { enum: ['auto', 'edge', 'chrome', 'cft'] }),
         headless: bool('For launch: run with no window (default from settings, normally true). Headed needs a desktop that nobody minimises.'),
-        profile: str('For launch/warm: profile name under the G9BrowserAgent data folder (default "automation"). A profile holds cookies and history between runs; one browser at a time per profile.'),
+        profile: str('For launch/warm/delete_profile: profile name under the G9BrowserAgent data folder (default "automation"). A profile holds cookies and history between runs; one browser at a time per profile. delete_profile removes it (refused while an engine runs it).'),
+        ephemeral: bool('For launch: a throw-away profile of its own (no profile name), deleted when the engine stops or exits — nothing of the run stays on disk.', false),
         profileFrom: str('For launch: start a profile of YOUR OWN with the cookies (sign-ins) of this one — e.g. a profile signed in to ChatGPT — so agents stop sharing, and waiting on, one browser. profile names the copy (default "<profileFrom>-<n>", the first free); it keeps the cookies from then on. Local storage is not copied.'),
         keepSessionCookies: bool('For launch: keep the profile’s session cookies (no expiry) across a stop and the next launch, so a sign-in kept partly in them (Google, YouTube…) survives; the old tabs still do not come back. false = a fresh session each launch.', true),
         stealth: str('For launch/context: "off", "human" or "stealth". Stealth never enables the page JS runtime domain (no page console capture) and adds no automation switches.', { enum: ['off', 'human', 'stealth'] }),
@@ -343,13 +344,13 @@ export const TOOLS = [
   {
     name: 'browser_network',
     description:
-      'Network: list requests (filter by URL, method, status:"failed") or one in full by requestId (headers, timing, bodies). Capture starts when the tab is attached — reload an already-open page. Also: intercept (make requests fail, stall or return your body), record_har + pin (serve from a HAR), downloads (watch_downloads BEFORE the click, then wait_download; a stuck one is explained), fetch with the browser\'s cookies — a URL (blob:/data: too) or an element\'s file by ref/selector (img, canvas, video, a), savePath writes it without the download pipeline — and read_file. Guide: network.',
+      'Network: list requests (filter by URL, method, status:"failed") or one in full by requestId (headers, timing, bodies). Capture starts when the tab is attached — reload an already-open page. Also: intercept (fail, stall, mock or allow-list requests), guard (no private addresses), record_start … record_stop + pin (replay a whole page with zero live requests; record_har exports), downloads (watch_downloads BEFORE the click, then wait_download; a stuck one is explained), fetch with the browser\'s cookies — a URL (blob:/data: too) or an element\'s file by ref/selector (img, canvas, video, a), savePath writes it without the download pipeline — and read_file. Guide: network.',
     inputSchema: {
       type: 'object',
       properties: {
         action: str('Default "list".', {
-          enum: ['list', 'record_har', 'pin', 'unpin', 'pin_status', 'intercept', 'intercept_status', 'clear_intercept',
-            'watch_downloads', 'downloads', 'wait_download', 'stop_downloads', 'fetch', 'read_file'],
+          enum: ['list', 'record_start', 'record_stop', 'record_har', 'pin', 'unpin', 'pin_status', 'intercept', 'intercept_status', 'clear_intercept',
+            'guard', 'watch_downloads', 'downloads', 'wait_download', 'stop_downloads', 'fetch', 'read_file'],
           default: 'list',
         }),
         url: str('For action:"fetch" — the URL: http(s), blob: or data: (relative to the page is fine).'),
@@ -358,28 +359,40 @@ export const TOOLS = [
         headers: { type: 'object', description: 'For action:"fetch" — request headers.' },
         body: { description: 'For action:"fetch" — the request body (a string, or JSON).', anyOf: [{ type: 'string' }, { type: 'object' }] },
         bodyBase64: str('For action:"fetch" — a binary request body, base64.'),
-        savePath: str('For action:"fetch" — write the response body to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/); the result gives path, size, sha256, content type and no body. With recoverPartial: where the recovered file goes.'),
+        savePath: str('For action:"fetch" or "record_har" — write the response body (fetch) or the whole HAR (record_har) to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/); the result gives path, size, sha256 and no body. With recoverPartial: where the recovered file goes.'),
         maxBytes: num('For action:"fetch" without savePath — how much of the body to return (default 262144).'),
         path: str('For action:"read_file" — a file G9BrowserAgent wrote or saw on the browser’s machine: a download’s path, a fetch or screenshot savePath (relative = under its files/ folder). Other files are refused.'),
         offset: num('For action:"read_file" — where to start, in bytes (default 0; the result gives next.offset while there is more).'),
         length: num('For action:"read_file" — how many bytes (default 4 MiB, at most 8 MiB).'),
-        har: { type: 'object', description: 'For action:"pin" — a HAR from action:"record_har" or format:"har".' },
+        har: { type: 'object', description: 'For action:"pin" — a HAR from action:"record_har" or format:"har". Omit both har and harPath to serve this tab\'s own recording (record_start … record_stop).' },
+        harPath: str('For action:"pin" — a HAR file on the browser\'s machine (from record_har savePath; relative = under files/), read by the daemon so megabytes never pass through you.'),
+        matchQuery: bool('For action:"pin" — true: a request matches only a recorded one with the same query values; false: query keys only (3.12 behaviour). Default: same values first, then keys.'),
+        maxBodyBytes: num('For action:"record_start" — the largest body kept (default 10 MB, at most 100 MB).'),
+        maxTotalBytes: num('For action:"record_start" — all bodies together (default 64 MB, at most 512 MB).'),
+        maxEntries: num('For action:"record_start" — requests kept (default 3000, at most 20000).'),
+        append: bool('For action:"intercept" — add these rules after the tab\'s current ones instead of replacing them.', false),
+        on: bool('For action:"guard" — false turns the guard off.', true),
+        cidrs: { type: 'array', items: { type: 'string' }, description: 'For action:"guard" — more ranges to refuse besides the private, loopback, link-local and CGNAT ones, e.g. ["172.17.0.1/32"] (a container\'s host gateway).' },
         rules: {
           type: 'array',
           description:
-            'For action:"intercept". Each rule needs "match" (URL substring) and one outcome: "status" (+ optional "body", "headers"), ' +
-            '"abort" ("TimedOut", "ConnectionRefused", "Failed", …) or "delayMs" alone. Optional "method", "times" (fire N times — ' +
-            '"the first save fails, the retry succeeds"), "label" (named in a response header so an injected 500 is never mistaken ' +
-            'for a real one). Example: [{ "match": "/api/orders", "method": "POST", "status": 500, "times": 1, "label": "first save fails" }]',
+            'For action:"intercept". Each rule matches with "match" (URL substring, "*" = every request), "host" ("api.example.test", ' +
+            'or "*.example.test" = it and its subdomains) and/or "regex" (over the URL; "ignoreCase"), optionally "method", "methods" ' +
+            '(a list) or "notMethods", and has one outcome: "status" (+ optional "body", "headers"), "abort" ("TimedOut", ' +
+            '"ConnectionRefused", "BlockedByClient", …), "continue": true (let it go on — to a pinned HAR, else the network), or ' +
+            '"delayMs" alone. First match wins, so continue rules then {"match":"*","abort":"BlockedByClient"} is an allow-list. ' +
+            'Optional "times" (fire N times — "the first save fails, the retry succeeds"), "label" (named in a response header so an ' +
+            'injected 500 is never mistaken for a real one). Up to 500 rules; cross-origin frames, workers and tabs the page opens get them too. ' +
+            'Example: [{ "match": "/api/orders", "method": "POST", "status": 500, "times": 1, "label": "first save fails" }]',
           items: { type: 'object' },
         },
         contains: str('For action:"wait_download" — a download whose filename or URL contains this. Omit for any.'),
         recoverPartial: bool('For action:"wait_download" — a download whose bytes all arrived but the browser never finalised (still .crdownload): copy the partial to its final name (or savePath).', false),
         removePartial: bool('With recoverPartial — also delete the partial after the copy is verified.', false),
         timeoutMs: num('For action:"wait_download" — how long to wait. Default 30000. For action:"fetch" — the whole fetch\'s deadline (default 60000).'),
-        strict: bool('For action:"pin" — fail requests the HAR does not contain instead of letting them through.', false),
+        strict: bool('For action:"pin" — fail requests the HAR does not contain (BlockedByClient) instead of letting them through: nothing reaches the network.', false),
         requestId: str('Fetch full detail including the response body for this request.'),
-        filter: str('Substring match on the URL (list), or the URL filter for pin/intercept.'),
+        filter: str('Substring match on the URL (list, record_har, record_start), or the URL filter for pin.'),
         method: str('Filter by HTTP method. For action:"fetch": the method to send (default GET).'),
         status: { description: '"failed" (network error or 4xx/5xx), "pending", or an exact status code.', anyOf: [{ type: 'string' }, { type: 'number' }] },
         includeBody: bool('When fetching one request, include the response body.', true),
@@ -620,7 +633,7 @@ export const BRIEFS = {
   browser_navigate: 'goto, reload, back, forward — or WAIT: text, selector, predicate, ref+state, response, idle, settled (a reply finished), navigated. Name EVERY way the step can end (anyOf, failText — the site\'s failure too); the first match ends it. Steps of ≤60 s. Guide: waiting.',
   browser_inspect: 'DevTools panels: what:"dom", "styles", "box", "storage", "cookies" (any site, HttpOnly), "frames", "find" (elements by role/name regex, with refs — the cheap way to one control\'s ref). Guides: perceive, debug.',
   browser_console: 'Console: read buffered output (level, contains, since), clear, evaluate JavaScript in the page\'s main world (job:true for long work; job_status/job_cancel/jobs), inject helpers that survive reloads; expressionFile for a long script. Guides: console, debug.',
-  browser_network: 'Network: list requests (filter, method, status:"failed") or one by requestId; capture starts at attach (reload an open page). intercept, record_har + pin, downloads (watch_downloads BEFORE the click, then wait_download), fetch as the page (a URL, blob:/data:, or an element\'s file by ref/selector; savePath writes it), read_file. Guide: network.',
+  browser_network: 'Network: list requests (filter, method, status:"failed") or one by requestId; capture starts at attach (reload an open page). intercept (rules, allow-lists), guard (no private IPs), record_start/record_stop + pin (replay offline), downloads (watch_downloads BEFORE the click, then wait_download), fetch as the page (URL, blob:/data:, or an element by ref/selector; savePath), read_file. Guide: network.',
   browser_diagnose: '"What is wrong with this page": health (console errors, failed requests, broken assets, unlabeled controls, overflow), performance (a trace; may reload), vitals, memory (leaks). Guide: debug.',
   browser_screenshot: 'An image — sparingly (a snapshot is cheaper for structure). area:"viewport" is a read; "element" and "fullpage" scroll or resize, so they claim the tab (fullpage refused at stealth). savePath writes it on the browser\'s machine. Guide: perceive.',
   browser_emulate: 'Emulate a device, viewport, network, CPU, colour scheme, reduced motion, locale or timezone until reset:true. Not stealth-safe (presets change the user agent). Guides: debug, stealth.',
@@ -688,11 +701,12 @@ export const BRIEFS = {
   'browser_network.selector': '(fetch) an element\'s file by CSS selector',
   'browser_network.savePath': '(fetch) write the body here on the browser\'s machine',
   'browser_network.path': '(read_file) a file G9BrowserAgent wrote or saw',
-  'browser_network.har': '(pin) a HAR from record_har',
+  'browser_network.har': '(pin) a HAR from record_har; omit for this tab’s recording',
+  'browser_network.harPath': '(pin) a HAR file on the browser’s machine',
   'browser_network.rules': '(intercept)',
   'browser_network.contains': '(wait_download) filename or URL contains this',
   'browser_network.requestId': 'One request in full',
-  'browser_network.filter': 'URL substring (list), URL filter (pin/intercept)',
+  'browser_network.filter': 'URL substring (list, record_start/record_har), URL filter (pin)',
   'browser_network.status': '"failed", "pending" or a status code',
   'browser_network.format': '"har" for a HAR 1.2 document',
   'browser_network.clear': 'Empty the buffer instead of reading',
@@ -752,7 +766,8 @@ export const ADVANCED = {
   browser_navigate: ['pollMs', 'stallMs', 'leaveWithoutAsking', 'hard', 'steps', 'requireChange', 'from'],
   browser_inspect: ['matchCase', 'exact', 'all', 'depth'],
   browser_console: ['runNow', 'all', 'since'],
-  browser_network: ['bodyBase64', 'offset', 'length', 'strict', 'removePartial', 'recoverPartial', 'includeBody', 'maxBytes'],
+  browser_network: ['bodyBase64', 'offset', 'length', 'removePartial', 'recoverPartial', 'includeBody', 'maxBytes',
+    'matchQuery', 'maxBodyBytes', 'maxTotalBytes', 'maxEntries', 'append', 'on', 'cidrs'],
   browser_screenshot: ['quality', 'thumbnailWidth'],
   browser_emulate: ['reloadIfNeeded'],
   browser_issue: ['filedAs', 'mime', 'dataBase64', 'attachmentId', 'includeBytes', 'quality', 'everyNthFrame', 'note'],

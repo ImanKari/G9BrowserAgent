@@ -40,7 +40,7 @@ run also asks **"did anything happen that has never happened before?"**
 |---|---|
 | `lib/signature.js` | Build a run's signature; merge approved runs into a known world; detect surprises; calibrate volatility |
 | `lib/flowspec.js` | The portable, canonical, Git-diffable form of a flow |
-| `tools/netpin.js` | Serve the network from a HAR so the backend stops being a variable |
+| `tools/netpin.js` | Serve the network from a HAR so the backend stops being a variable (3.13: exact query values first, then keys; binary bodies; child sessions; strict = nothing live) |
 | `tools/replay.js` | Collects the evidence, builds the signature, runs the comparison, classifies the verdict |
 | `daemon/evidence.js`, `engine/manager.js` | On Engine 2: the replay's evidence run (`engine.json`, frames, pointer track, `result.json` with verdict, warnings, steps and surprise count) |
 | `runner/` | Drives all of it with no agent present — through the shim and the daemon, like any agent; a launched engine by default |

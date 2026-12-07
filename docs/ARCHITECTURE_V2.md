@@ -241,6 +241,8 @@ configure({
   // Round 4: run while a NEW target is held (see Behaviour); they SEND commands, never await answers.
   prepareTab?: (tabId, { targetInfo, waitingForDebugger }) => void,
   prepareChild?: (tabId, { sessionId, targetInfo, parentSessionId }) => void,
+  // (3.13) prepareTab may return a promise: the hold lasts until it settles (bounded by PREPARE_BUDGET_MS).
+  lookup?: (host) => Promise<string[]>,     // (3.13) the daemon's resolver: platform.net.lookup (the guard)
 }): void
 
 registerEngine(engineId: string, conn: CdpConnection, opts?: { imageContextId?: string, headless?: boolean }): Promise<void>
@@ -248,7 +250,7 @@ unregisterEngine(engineId): void               // marks its tabs gone, emits onR
 registerContext(engineId, browserContextId, { humanize?, stealth?, downloadPath? }): void
 setDefaultContext(engineId, browserContextId|null): void       // where tabs.create() opens by default
 createTab(engineId, browserContextId|null, url): Promise<Tab>   // explicit placement (daemon `open`)
-tabInfo(tabId): { engineId, targetId, sessionId, browserContextId } | null
+tabInfo(tabId): { engineId, targetId, sessionId, browserContextId, openerTabId? } | null   // (3.13) openerTabId
 tabsOf(engineId): number[]
 
 // CdpConnection (implemented by engine/pipe-cdp.js):
@@ -267,6 +269,13 @@ Behaviour:
   `Target.setAutoAttach({autoAttach:true, waitForDebuggerOnStart:true, flatten:true})`. Every
   **page** target becomes a tab with a handle from `allocTabId()`; its page session id is stored.
   Service workers, iframes attached at browser level, and the engine's hidden image context are not tabs.
+* ***(3.13)*** `platform.debugger.adoptWorkers(tabId, on)` (the extension's: a no-op `{ adopted: 0, supported: false }`):
+  while on, the service and shared workers of the tab's browser context — running and later — become CHILD sessions
+  of the tab (announced with a synthetic `Target.attachedToTarget` on the tab, armed, then resumed), so its Fetch and
+  Network reach them. A tab removed hands them back with `Fetch.disable`; a paused request on a session nobody owns
+  is continued. `platform.net.lookup` (cdp: `configure({lookup})`; extension: null) resolves names for the guard.
+  `tools/events.js inheritFromOpener(tabId, openerTabId)` — engine/manager.js `#prepareTab` returns it, so a tab the
+  page opened gets its opener's intercept rules and guard (Fetch.enable SENT) before its first request.
 * **Held targets (round 4).** Every target that attaches — browser-level, and the children the tool
   layer's page-level auto-attach brings (`debugger.sendCommand` turns its `waitForDebuggerOnStart` on) —
   is resumed with `Runtime.runIfWaitingForDebugger` right after `prepareTab`/`prepareChild` has SENT its
