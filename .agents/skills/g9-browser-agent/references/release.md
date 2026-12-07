@@ -4,7 +4,12 @@ A release is the desktop app for Windows, macOS and Linux, its update feed, and 
 version of `package.json`. The update feed is the GitHub release: installed apps read `latest.yml`, `latest-mac.yml` and
 `latest-linux.yml` there and update themselves.
 
-## The pipeline (`azure-pipelines.yml`)
+**Every release is made by hand (owner's rule, 2026-12-07).** The Azure organisation has no build minutes; 3.13.0 and
+3.14.0 waited unpublished because a push was assumed to release. The agent that verified a shipped change does the
+whole "By hand" route below, publishes, runs the channels and tells the projects that asked. Commit with `[skip ci]`
+so a push starts no pipeline run. The pipeline below stays as the description of the stages.
+
+## The pipeline (`azure-pipelines.yml`) — not used for releases
 
 | Stage | What it does |
 |---|---|
@@ -16,9 +21,9 @@ version of `package.json`. The update feed is the GitHub release: installed apps
 A pull-request build stops before Publish. The pipeline's secrets (an Azure DevOps PAT with Code read & write for the tag
 and the mirror, a GitHub token for the mirror and the release) live in the pipeline, never in the repository.
 
-## By hand, when the pipeline cannot run
+## By hand (every release)
 
-When the organisation's build minutes are used up, do the stages by hand with the same scripts, in the same order:
+The stages, by hand, with the same scripts, in the same order:
 
 1. The offline checks and the live suites on Windows (`npm run check:all`, then the live suites `check` names).
 2. `desktop/scripts/build.mjs` on each OS: Windows locally, Linux in WSL (Ubuntu, Node 22), macOS on a Mac (a remote node).
@@ -27,6 +32,11 @@ When the organisation's build minutes are used up, do the stages by hand with th
 4. Tag `v<version>` on `main`, push the tag, mirror to GitHub, then `setup/github-release.mjs` as the Publish stage does.
 5. Say in the CHANGELOG entry what was NOT repeated by hand (the per-OS update end-to-end test, when `desktop/` changed only
    its version number).
+
+Field notes (3.14.0): large uploads straight from a Windows PC can fail (408, dropped) — send them to a server with a
+steady link and upload from there; the Mac uploads its own files. A Mac job's shell is zsh unless `bash` is asked for
+(unquoted `$FILES` does not split in zsh). The draft wants the FULL commit sha as `target_commitish`; compare every
+asset's `digest` with the sha256 taken where it was built before publishing.
 
 ## After a release: the distribution channels
 
