@@ -1706,7 +1706,23 @@ async function sectionWholePage() {
   }
   const ps = await must(A, 'browser_network', { action: 'pin_status', tabId: tab });
   check(ps.served >= 14 && !ps.lost, 'pin_status counts what both replays were served', short(ps));
+
+  // (3.14) Print the replayed page to PDF with Chrome's engine: inline when small, and written with savePath.
+  const hp = await wholeHits();
+  const inline = await must(A, 'browser_screenshot', { format: 'pdf', pdf: { paper: 'A4', margin: '12mm', printBackground: true }, tabId: tab });
+  const inlineBytes = Buffer.from(inline.dataBase64 ?? '', 'base64');
+  check(inline.mime === 'application/pdf' && inlineBytes.subarray(0, 5).toString() === '%PDF-' && inline.pages >= 1
+    && crypto.createHash('sha256').update(inlineBytes).digest('hex') === inline.sha256 && (await wholeHits()) === hp,
+  'format:"pdf" on a pinned tab: a real PDF inline, sha256 matches, no request reached the server', short({ bytes: inline.bytes, pages: inline.pages, fontsNote: inline.fontsNote }));
   await must(A, 'browser_network', { action: 'unpin', tabId: tab });
+  await must(A, 'browser_navigate', { action: 'goto', url: `${S.web}/e2/whole/fa.html`, tabId: tab });
+  const savedPdf = await must(A, 'browser_screenshot', { format: 'pdf', savePath: 'e2-fa', pdf: { paper: 'A4', landscape: true, footerTemplate: '<div style="font-size:8px;width:100%;text-align:center"><span class="pageNumber"></span>/<span class="totalPages"></span></div>', margin: { top: '10mm', bottom: '15mm', left: '10mm', right: '10mm' } }, tabId: tab });
+  const onDisk = savedPdf.path && fs.existsSync(savedPdf.path) ? fs.readFileSync(savedPdf.path) : Buffer.alloc(0);
+  check(savedPdf.saved === true && /e2-fa\.pdf$/.test(savedPdf.path) && !savedPdf.dataBase64 && onDisk.subarray(0, 5).toString() === '%PDF-'
+    && crypto.createHash('sha256').update(onDisk).digest('hex') === savedPdf.sha256 && savedPdf.pages >= 2,
+  'format:"pdf" savePath: a Persian right-to-left page (two pages, footer) written on the browser\'s machine, sha256 matches', short({ path: savedPdf.path, bytes: savedPdf.bytes, pages: savedPdf.pages }));
+  const badPdf = await A.call('browser_screenshot', { format: 'pdf', pdf: { paper: 'B9' }, tabId: tab });
+  check(!badPdf.ok && /not one of A3, A4/.test(badPdf.text), 'an unknown paper size is refused by name', short(badPdf.text, 200));
 
   // A HAR file on the browser's machine, served in another tab by path.
   const saved = await must(A, 'browser_network', { action: 'record_har', savePath: 'e2-whole', tabId: tab });

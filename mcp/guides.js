@@ -93,6 +93,13 @@ capture shows the element as far as it is on screen; the result's \`cropped\` gi
 \`savePath\` writes the image on the browser's machine instead of returning it (\`thumbnail:true\` for a small
 look). Oversized full pages are scaled down, never cropped.
 
+## PDF — Chrome's own printing
+\`format:"pdf"\` prints the tab with Chrome's print engine (the page's web fonts, right-to-left shaping, print CSS),
+after \`document.fonts.ready\`. \`pdf:{paper:"A4", margin:"12mm", printBackground:true}\`; also width/height,
+landscape, preferCSSPageSize, scale, pageRanges, headerTemplate/footerTemplate, tagged, outline. A launched
+engine only. Small PDFs come back inline (base64, sha256, pages); \`savePath\` writes it on the browser's machine,
+and a large one without it is saved under files/pdf/ (\`browser_network action:"read_file"\` fetches it).
+
 ## Inside the page (DevTools panels)
 \`browser_inspect what:\` "dom" (\`depth\`), "styles" (\`properties\`, \`all\`), "box" (geometry, visibility),
 "storage" (\`kind\`: local/session/indexeddb/cache/serviceworker), "cookies" (HttpOnly included; \`url\` for

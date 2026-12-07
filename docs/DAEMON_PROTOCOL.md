@@ -231,7 +231,10 @@ final `path` and, when the daemon can read the file, `sha256` and `file` with `s
 `.har` added when the name has no extension — and returns `path`, `bytes`, `sha256` instead of the HAR) and `pin
 harPath` (the daemon reads the file — only what `read_file` may read, or a HAR it wrote — and forwards it as `har`; at
 most 44 MB to the extension, whose WebSocket frame is 64 MiB). `browser_engine delete_profile` and `launch
-ephemeral:true` are answered by the daemon's engine manager.
+ephemeral:true` are answered by the daemon's engine manager. ***(3.14)*** `browser_screenshot format:"pdf"`: the engine
+returns the PDF; the daemon adds `sha256` and returns it inline up to 256 KiB (`PDF_INLINE_BYTES`), else writes it to
+`savePath` or, without one, `<G9_HOME>/files/pdf/print-<time>.pdf` (readable with `read_file`). A PDF call never
+counts toward capture health.
 
 ***(3.5)*** **Argument names are checked.** An argument the tool's schema (`mcp/tools.js`) does not
 list is refused before anything runs — `"<tool> does not take "x" (did you mean "y"?); nothing was

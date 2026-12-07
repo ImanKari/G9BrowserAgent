@@ -34,6 +34,7 @@ export const ARGUMENTS_SINCE = Object.freeze({
     'browser_network.matchQuery', 'browser_network.maxBodyBytes', 'browser_network.maxTotalBytes', 'browser_network.maxEntries',
     'browser_network.append', 'browser_network.cidrs', 'browser_network.on',
   ],
+  '3.14.0': ['browser_screenshot.format=pdf', 'browser_screenshot.pdf'],
 });
 
 /** Compare dotted versions numerically: <0, 0, >0. A part that is not a number compares as 0. */

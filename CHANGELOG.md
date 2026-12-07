@@ -5,6 +5,27 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-07 — v3.14.0: PDF from Chrome's own print engine (browser_screenshot format:"pdf")
+
+**Why.** A website-review consumer prints its executive report, authorization letter and offer annex from its own
+print route — Persian, right-to-left, web fonts. PDF libraries cannot shape Persian; Chrome's printing can.
+
+- **`browser_screenshot format:"pdf"`** (`extension/tools/capture.js printPdf`): `Page.printToPDF` streamed
+  (`transferMode:"ReturnAsStream"`, `IO.read` in 1 MiB chunks, `IO.close`), after `document.fonts.ready` (≤ 10 s, in
+  G9BrowserAgent's isolated world; `fontsNote` when it did not settle). Options in `pdf`: `paper` (A3, A4, A5, Letter,
+  Legal, Tabloid) or `width`/`height`, `margin` (one length or per side; a number is inches, or "12mm", "2cm",
+  "96px"), `landscape`, `printBackground`, `preferCSSPageSize`, `scale` (0.1–2), `pageRanges`, `headerTemplate`/
+  `footerTemplate` (a missing one prints nothing, not Chrome's date and title), `tagged`, `outline`, `waitForFonts`.
+  Bad values are refused by name. A browser that cannot print (the person's, headed) says to use a launched engine.
+- **The daemon** (`router.js #finishFiles`) adds `sha256`; inline up to 256 KiB (`PDF_INLINE_BYTES`, never an image
+  block — `mime: application/pdf`), else written to `savePath` or `files/pdf/` for `read_file`. Printing claims the
+  tab (`isReadOnly` false: beforeprint/afterprint run) and never counts toward capture health. `Page.printToPDF` may
+  take 90 s (`SLOW_COMMANDS`).
+- Tests: `seam.test.mjs` "(3.14) format:"pdf" …" (options, stream joined byte for byte, page count, not a read);
+  `engine2-livetest.mjs` wholepage: a PDF of a pinned (replayed) page inline with no request at the server, and a
+  two-page Persian right-to-left page in landscape A4 with a page-number footer written with `savePath` (62/62, Edge 158).
+- Docs: `REFERENCE.md`, `DAEMON_PROTOCOL.md`, the perceive guide, `components-extension.md`.
+
 ## 2026-12-07 — v3.13.0: record a page once and replay it offline; rules and pins reach frames, workers and popups; the guard; profile delete
 
 **Why.** A website-review consumer drives launched engines over MCP-HTTP and wants a client's site visited ONCE, then

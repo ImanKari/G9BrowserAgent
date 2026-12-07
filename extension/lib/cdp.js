@@ -438,6 +438,7 @@ export const SLOW_COMMANDS = new Map([
   ['Page.getLayoutMetrics', 30_000],
   ['Tracing.end', 45_000],
   ['IO.read', 45_000],
+  ['Page.printToPDF', 90_000], // (3.14) a long report with web fonts
 ]);
 
 /** The budget for one command. */

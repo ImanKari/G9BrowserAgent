@@ -317,6 +317,9 @@ async function elementCaptureHuman(tabId, reached, { format, quality }) {
 export async function screenshot(tabId, opts = {}) {
   const { area = 'viewport', ref, format = 'jpeg', quality = 70, url } = opts;
 
+  // (3.14) A PDF from Chrome's own print engine — the page's fonts, shaping (Persian, right-to-left), print CSS.
+  if (format === 'pdf') return printPdf(tabId, opts.pdf ?? {});
+
   if (area === 'element') {
     if (!ref) throw new Error('area:"element" needs a ref from browser_snapshot.');
     const node = await resolveRef(tabId, ref, url);
@@ -412,4 +415,145 @@ export async function viewportThumbnail(tabId, width = 320, captured = null) {
   const small = await platform.image.decode(captured.dataBase64, mime, { fit: Math.min(target, 200) });
   const png = await platform.image.encodePng(small);
   return { width: small.width, height: small.height, format: 'png', dataBase64: png, via: 'scaled' };
+}
+
+// ------------------------------------------------------------------ PDF (3.14)
+
+/** Paper sizes in inches (width x height, portrait). */
+export const PAPER = {
+  A3: [11.69, 16.54], A4: [8.27, 11.69], A5: [5.83, 8.27], Letter: [8.5, 11], Legal: [8.5, 14], Tabloid: [11, 17],
+};
+
+/** A length for printToPDF, in inches: a number is inches; "210mm", "21cm", "8.5in", "96px" are converted. */
+export function inches(value, name) {
+  if (value == null) return undefined;
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|px)?\s*$/i.exec(String(value));
+  if (!m) throw new Error(`pdf.${name} "${value}" is not a length: a number of inches, or "210mm", "2cm", "0.5in", "96px".`);
+  const n = Number(m[1]);
+  switch ((m[2] ?? 'in').toLowerCase()) {
+    case 'mm': return n / 25.4;
+    case 'cm': return n / 2.54;
+    case 'px': return n / 96;
+    default: return n;
+  }
+}
+
+/** The Page.printToPDF parameters for `pdf` options. Pure; throws on a bad value. */
+export function pdfParams(pdf = {}) {
+  const out = { transferMode: 'ReturnAsStream' };
+  if (pdf.paper != null) {
+    const key = Object.keys(PAPER).find((k) => k.toLowerCase() === String(pdf.paper).toLowerCase());
+    if (!key) throw new Error(`pdf.paper "${pdf.paper}" is not one of ${Object.keys(PAPER).join(', ')}; or give width and height.`);
+    [out.paperWidth, out.paperHeight] = PAPER[key];
+  }
+  const w = inches(pdf.width, 'width');
+  const h = inches(pdf.height, 'height');
+  if (w != null) out.paperWidth = w;
+  if (h != null) out.paperHeight = h;
+  const margin = pdf.margin;
+  if (margin != null) {
+    const sides = typeof margin === 'object' ? margin : { top: margin, right: margin, bottom: margin, left: margin };
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const v = inches(sides[side], `margin.${side}`);
+      if (v != null) out[`margin${side[0].toUpperCase()}${side.slice(1)}`] = v;
+    }
+  }
+  if (pdf.landscape != null) out.landscape = !!pdf.landscape;
+  if (pdf.printBackground != null) out.printBackground = !!pdf.printBackground;
+  if (pdf.preferCSSPageSize != null) out.preferCSSPageSize = !!pdf.preferCSSPageSize;
+  if (pdf.scale != null) {
+    const scale = Number(pdf.scale);
+    if (!(scale >= 0.1 && scale <= 2)) throw new Error('pdf.scale must be between 0.1 and 2.');
+    out.scale = scale;
+  }
+  if (pdf.pageRanges != null) {
+    const ranges = String(pdf.pageRanges).trim();
+    if (ranges && !/^\d+(-\d*)?(\s*,\s*\d+(-\d*)?)*$/.test(ranges)) throw new Error(`pdf.pageRanges "${pdf.pageRanges}" is not like "1-3, 5".`);
+    if (ranges) out.pageRanges = ranges;
+  }
+  if (pdf.headerTemplate != null || pdf.footerTemplate != null) {
+    out.displayHeaderFooter = true;
+    // An empty template prints nothing there (Chrome's default would print the date and the title).
+    out.headerTemplate = String(pdf.headerTemplate ?? '<span></span>');
+    out.footerTemplate = String(pdf.footerTemplate ?? '<span></span>');
+  }
+  if (pdf.tagged != null) out.generateTaggedPDF = !!pdf.tagged;
+  if (pdf.outline != null) out.generateDocumentOutline = !!pdf.outline;
+  return out;
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Pages in a PDF: its /Type /Page objects (not /Pages). Approximate for compressed object streams. */
+export function countPdfPages(bytes) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return (text.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length || null;
+}
+
+/**
+ * Print the tab to PDF with Chrome's own engine (Page.printToPDF), streamed. Its web fonts are awaited first
+ * (document.fonts.ready, ≤ 10 s): a report printed before its Persian font arrived comes out in a fallback font
+ * whose shaping is not the one the page was designed with. → { format:'pdf', mime, bytes, pages, dataBase64 }
+ */
+async function printPdf(tabId, pdf) {
+  const params = pdfParams(pdf);
+  let fonts = 'ready';
+  if (pdf.waitForFonts !== false) {
+    fonts = await inWorld(tabId, 'Promise.race([document.fonts.ready.then(() => "ready"), new Promise((r) => setTimeout(() => r("timeout"), 10000))])', { timeoutMs: 15_000 })
+      .catch(() => 'unknown');
+  }
+  let printed;
+  try {
+    printed = await send(tabId, 'Page.printToPDF', params, { timeoutMs: 90_000 });
+  } catch (err) {
+    const msg = String(err?.message ?? err);
+    if (/not (implemented|supported)|PrintToPDF is not/i.test(msg)) {
+      throw new Error(`This browser cannot print to PDF here (${msg}): Chrome prints only in a launched (headless) engine. Open the page with browser_tabs action:"open" (a launched engine) and print there.`);
+    }
+    throw err;
+  }
+  const chunks = [];
+  let total = 0;
+  if (printed?.stream) {
+    try {
+      for (;;) {
+        const part = await send(tabId, 'IO.read', { handle: printed.stream, size: 1 << 20 });
+        const bytes = part.base64Encoded ? base64ToBytes(part.data ?? '') : new TextEncoder().encode(part.data ?? '');
+        chunks.push(bytes);
+        total += bytes.length;
+        if (part.eof) break;
+      }
+    } finally {
+      await send(tabId, 'IO.close', { handle: printed.stream }).catch(() => {});
+    }
+  } else if (printed?.data) {
+    const bytes = base64ToBytes(printed.data);
+    chunks.push(bytes);
+    total = bytes.length;
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  if (!total || String.fromCharCode(...all.subarray(0, 5)) !== '%PDF-') throw new Error('Page.printToPDF returned no PDF.');
+  return {
+    format: 'pdf',
+    mime: 'application/pdf',
+    bytes: total,
+    pages: countPdfPages(all),
+    ...(fonts !== 'ready' ? { fontsNote: `document.fonts.ready: ${fonts} — a web font may not have been loaded when it printed.` } : {}),
+    dataBase64: bytesToBase64(all),
+  };
 }

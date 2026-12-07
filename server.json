@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/ImanKari/G9BrowserAgent",
-  "version": "3.13.0",
+  "version": "3.14.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "g9browseragent",
-      "version": "3.13.0",
+      "version": "3.14.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

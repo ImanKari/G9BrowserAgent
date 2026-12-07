@@ -123,6 +123,12 @@ addEventListener('message', (e) => { if (e.data && e.data.frame) window.e2whole.
 const w = new Worker('/e2/whole/worker.js');
 w.onmessage = (e) => { window.e2whole.worker = e.data; };
 </script></body></html>`);
+      case '/e2/whole/fa.html':
+        // (3.14) A Persian right-to-left report long enough for two landscape A4 pages, for format:"pdf".
+        return send('text/html; charset=utf-8', `<!doctype html><html lang="fa" dir="rtl"><head><title>گزارش</title>
+<style>body{font-family:Tahoma,sans-serif;font-size:14px;line-height:1.8} h1{color:#234}</style></head><body>
+<h1>گزارش اجرایی</h1>${'<p>این یک پاراگراف آزمایشی فارسی است که از راست به چپ نوشته می‌شود و باید در چاپ درست شکل بگیرد.</p>'.repeat(60)}
+</body></html>`);
       case '/e2/whole/style.css':
         return send('text/css; charset=utf-8', '#h { color: rgb(1, 2, 3); }');
       case '/e2/whole/dot.png': {

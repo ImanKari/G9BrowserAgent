@@ -424,15 +424,19 @@ export const TOOLS = [
   {
     name: 'browser_screenshot',
     description:
-      'Capture an image — SPARINGLY: browser_snapshot is cheaper and more precise for anything structural; use this for rendering, spacing, canvas. area:"viewport" (default) is a plain read. area:"element" and area:"fullpage" are ACTIONS, not reads: they scroll or resize the page, so they claim the tab and queue (fullpage is refused at stealth). savePath writes the file on the browser\'s machine. Guide: perceive.',
+      'Capture an image — SPARINGLY: browser_snapshot is cheaper and more precise for anything structural; use this for rendering, spacing, canvas. area:"viewport" (default) is a plain read. area:"element" and area:"fullpage" are ACTIONS, not reads: they scroll or resize the page, so they claim the tab and queue (fullpage is refused at stealth). format:"pdf" prints the page with Chrome\'s own engine (launched engines; web fonts, right-to-left, print CSS; pdf:{paper, margin, …}). savePath writes the file on the browser\'s machine. Guide: perceive.',
     inputSchema: {
       type: 'object',
       properties: {
         area: str('"viewport" (default), "fullpage", or "element" (needs ref).', { enum: ['viewport', 'fullpage', 'element'], default: 'viewport' }),
         ref: str('For area:"element".'),
-        format: str('Image format.', { enum: ['jpeg', 'png'], default: 'jpeg' }),
+        format: str('Image format, or "pdf": print the page with Chrome\'s own engine (Page.printToPDF; a launched engine — a person\'s browser cannot print to PDF). A PDF up to 256 KiB comes back inline (base64); a larger one is saved under files/pdf/.', { enum: ['jpeg', 'png', 'pdf'], default: 'jpeg' }),
+        pdf: {
+          type: 'object',
+          description: 'With format:"pdf" — paper ("A4", "A3", "A5", "Letter", "Legal", "Tabloid") or width/height, margin (one length or {top,right,bottom,left}); lengths are inches or "210mm", "2cm", "96px". landscape, printBackground, preferCSSPageSize (the page\'s @page size wins), scale (0.1–2), pageRanges ("1-3, 5"), headerTemplate/footerTemplate (HTML; classes date, title, url, pageNumber, totalPages), tagged (accessible PDF), outline, waitForFonts (default true: document.fonts.ready, ≤ 10 s, before printing). Example: {"paper":"A4","margin":"12mm","printBackground":true}',
+        },
         quality: num('JPEG quality 0-100.', { default: 70 }),
-        savePath: str('Write the image to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/) and return path, bytes and sha256 instead of the image.'),
+        savePath: str('Write the image (or PDF) to this path on the BROWSER\'s machine (relative = under the G9BrowserAgent data folder\'s files/) and return path, bytes and sha256 instead of the image.'),
         thumbnail: bool('With savePath: also return a small JPEG of the viewport to look at.', false),
         thumbnailWidth: num('With thumbnail: its width in CSS pixels.', { default: 320 }),
         humanize: HUMANIZE,
@@ -635,7 +639,7 @@ export const BRIEFS = {
   browser_console: 'Console: read buffered output (level, contains, since), clear, evaluate JavaScript in the page\'s main world (job:true for long work; job_status/job_cancel/jobs), inject helpers that survive reloads; expressionFile for a long script. Guides: console, debug.',
   browser_network: 'Network: list requests (filter, method, status:"failed") or one by requestId; capture starts at attach (reload an open page). intercept (rules, allow-lists), guard (no private IPs), record_start/record_stop + pin (replay offline), downloads (watch_downloads BEFORE the click, then wait_download), fetch as the page (URL, blob:/data:, or an element by ref/selector; savePath), read_file. Guide: network.',
   browser_diagnose: '"What is wrong with this page": health (console errors, failed requests, broken assets, unlabeled controls, overflow), performance (a trace; may reload), vitals, memory (leaks). Guide: debug.',
-  browser_screenshot: 'An image — sparingly (a snapshot is cheaper for structure). area:"viewport" is a read; "element" and "fullpage" scroll or resize, so they claim the tab (fullpage refused at stealth). savePath writes it on the browser\'s machine. Guide: perceive.',
+  browser_screenshot: 'An image — sparingly (a snapshot is cheaper for structure). area:"viewport" is a read; "element" and "fullpage" scroll or resize, so they claim the tab (fullpage refused at stealth). format:"pdf" prints with Chrome (pdf:{paper,margin,…}; launched engines). savePath writes it on the browser\'s machine. Guide: perceive.',
   browser_emulate: 'Emulate a device, viewport, network, CPU, colour scheme, reduced motion, locale or timezone until reset:true. Not stealth-safe (presets change the user agent). Guides: debug, stealth.',
   browser_dialog: 'Accept or dismiss an alert/confirm/prompt/beforeunload. An open dialog freezes ITS tab until this is called. Leave a page without "Leave site?": navigate/close with leaveWithoutAsking:true. Guide: act.',
   browser_recording: 'batch: many steps (navigate, click/type, wait, evaluate, extract) in ONE call, stopping at the first failure. Flows as tests with memory: start/stop, suggest/assert, replay (reports surprises), approve (the USER\'s call, never yours), export_spec/import_spec. Guide: recording.',

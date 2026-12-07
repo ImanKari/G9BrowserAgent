@@ -93,7 +93,7 @@ export function fallbackIsReadOnly(tool, args = {}) {
       return true;
     case 'browser_screenshot':
       // As tools/index.js isReadOnly: an element or full-page capture scrolls or resizes the page.
-      return (args.area ?? 'viewport') === 'viewport';
+      return (args.area ?? 'viewport') === 'viewport' && args.format !== 'pdf';
     case 'browser_console':
       return ['read', 'job_status', 'jobs'].includes(action ?? 'read') && !args.clear;
     case 'browser_network':
@@ -284,6 +284,8 @@ export async function writeFileAtomic(file, bytes) {
 
 /** The most bytes one upload call may hand over (base64 in a 64 MiB frame, with room to spare). */
 export const UPLOAD_MAX_BYTES = 40 * 1024 * 1024;
+/** (3.14) A PDF up to this size comes back inline (base64); a larger one is saved under files/pdf/. */
+export const PDF_INLINE_BYTES = 256 * 1024;
 /** read_file: the default and the largest chunk. */
 export const READ_CHUNK_DEFAULT = 4 * 1024 * 1024;
 export const READ_CHUNK_MAX = 8 * 1024 * 1024;
@@ -1113,15 +1115,15 @@ export class Router {
     try {
       // (3.11) A screenshot on an engine whose capture is known broken: a quick self-check first, and
       // the answer in seconds instead of two more 45 s attempts (daemon/capture-health.js).
-      if (tool === 'browser_screenshot') await this.#captureGate(target);
+      if (tool === 'browser_screenshot' && args.format !== 'pdf') await this.#captureGate(target);
       result = readOnly || tool === 'browser_dialog' ? await execute() : await this.registry.enqueue(handle, execute);
     } catch (err) {
-      if (tool === 'browser_screenshot' && err instanceof Error) await this.#captureFailed(target, handle, err);
+      if (tool === 'browser_screenshot' && args.format !== 'pdf' && err instanceof Error) await this.#captureFailed(target, handle, err);
       // (3.11) Engine 1 ran the EXTENSION's tool code: an extension of another version says so in every error.
       if (target.kind === 'extension' && err instanceof Error) this.#skewError(target.engineId, tool, args, err);
       throw err;
     }
-    if (tool === 'browser_screenshot' && this.captureHealth.success(target.engineId)) {
+    if (tool === 'browser_screenshot' && args.format !== 'pdf' && this.captureHealth.success(target.engineId)) {
       this.log(`[capture] ${target.engineId}: a screenshot worked again; its capture is no longer marked unhealthy`);
     }
     if (target.kind === 'extension') result = this.#skewNotice(client, target.engineId, result);
@@ -1274,6 +1276,22 @@ export class Router {
         out.note = `The body is ${bytes.length} bytes; ${part.length} are shown (maxBytes). Pass savePath to keep the whole file on the browser's machine.`;
       }
       return out;
+    }
+    // (3.14) A PDF: written with savePath, else inline when small (≤ 256 KiB), else saved under files/pdf/ — the
+    // path then readable with read_file. Never an image block (mcp/mcp.js imageMimeOf: mime application/pdf).
+    if (tool === 'browser_screenshot' && args.format === 'pdf' && typeof result.dataBase64 === 'string') {
+      const { dataBase64, ...rest } = result;
+      const bytes = Buffer.from(dataBase64, 'base64');
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      if (!args.savePath && bytes.length <= PDF_INLINE_BYTES) return { ...rest, sha256, dataBase64 };
+      let file = args.savePath ? resolveSavePath(args.savePath, home) : path.join(home, 'files', 'pdf', `print-${new Date().toISOString().replace(/[:.]/g, '-')}.pdf`);
+      if (!path.extname(file)) file += '.pdf';
+      const written = await writeFileAtomic(file, bytes);
+      await fsp.realpath(written.path).then((r) => this.seenFiles.add(r), () => {});
+      return {
+        ...rest, saved: true, path: written.path, sha256: written.sha256,
+        ...(args.savePath ? {} : { note: `${bytes.length} bytes is more than is returned inline (${PDF_INLINE_BYTES}); saved on the browser's machine — read it with browser_network action:"read_file", or pass savePath.` }),
+      };
     }
     if (tool === 'browser_screenshot' && args.savePath && typeof result.dataBase64 === 'string') {
       const { dataBase64, thumbnail, ...rest } = result;

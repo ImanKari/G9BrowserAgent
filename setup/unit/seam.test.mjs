@@ -1156,6 +1156,53 @@ await test('(3.13) Node: record a page once and pin it strict; child sessions, a
   return undefined;
 });
 
+await test('(3.14) Node: format:"pdf" prints with Page.printToPDF, streamed, after the fonts; options map to inches', async () => {
+  if (needsSmoke()) return needsSmoke();
+  const { runtime, cdpPlatform, engine } = smoke;
+  const capture = await import(pathToFileURL(join(EXT, 'tools', 'capture.js')).href);
+  const p = capture.pdfParams({ paper: 'a4', margin: { top: '25.4mm', left: '2.54cm', right: 1, bottom: '96px' }, landscape: true, printBackground: true, preferCSSPageSize: true, scale: 0.9, pageRanges: '1-3, 5', footerTemplate: '<span class="pageNumber"></span>' });
+  assert.deepEqual([p.paperWidth, p.paperHeight], [8.27, 11.69]);
+  assert.deepEqual([p.marginTop, p.marginLeft, p.marginRight, p.marginBottom].map((v) => Math.round(v * 1000) / 1000), [1, 1, 1, 1]);
+  assert.equal(p.displayHeaderFooter, true);
+  assert.equal(p.headerTemplate, '<span></span>', 'a missing template prints nothing, not Chrome\'s date and title');
+  assert.equal(p.transferMode, 'ReturnAsStream');
+  assert.throws(() => capture.pdfParams({ paper: 'B9' }), /not one of A3, A4/);
+  assert.throws(() => capture.pdfParams({ margin: '1 parsec' }), /not a length/);
+  assert.throws(() => capture.pdfParams({ scale: 3 }), /between 0.1 and 2/);
+  assert.throws(() => capture.pdfParams({ pageRanges: 'all' }), /not like/);
+
+  const pdf = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Pages /Count 2 >> 2 0 obj << /Type /Page >> 3 0 obj << /Type /Page >>\n%%EOF');
+  const halves = [pdf.subarray(0, 40), pdf.subarray(40)];
+  const before = engine.override;
+  let printed = null;
+  let read = 0;
+  let closed = false;
+  engine.override = (method, params) => {
+    if (method === 'Page.printToPDF') { printed = params; return { stream: 'PDF-1' }; }
+    if (method === 'IO.read') { const part = halves[read++]; return { data: part.toString('base64'), base64Encoded: true, eof: read === halves.length }; }
+    if (method === 'IO.close') { closed = true; return {}; }
+    if (method === 'Runtime.evaluate' && String(params.expression).includes('document.fonts')) return { result: { type: 'string', value: 'ready' } };
+    return before ? before(method, params) : undefined;
+  };
+  try {
+    const tab = await cdpPlatform.createTab('smoke', null, 'https://site.example.test/report');
+    const out = await runtime.runTool('browser_screenshot', { tabId: tab.id, format: 'pdf', pdf: { paper: 'A4', margin: '12mm', printBackground: true } });
+    assert.equal(printed.paperWidth, 8.27);
+    assert.equal(printed.printBackground, true);
+    assert.equal(out.format, 'pdf');
+    assert.equal(out.mime, 'application/pdf', 'never sent to the agent as an image');
+    assert.equal(out.bytes, pdf.length);
+    assert.equal(out.pages, 2, '/Type /Page objects, not /Pages');
+    assert.equal(Buffer.from(out.dataBase64, 'base64').toString(), pdf.toString(), 'the stream chunks joined byte for byte');
+    assert.equal(out.fontsNote, undefined, 'the fonts were ready');
+    assert.equal(closed, true, 'the stream is closed');
+    assert.equal(runtime.isReadOnly('browser_screenshot', { format: 'pdf' }), false, 'printing is not a read: it claims the tab');
+  } finally {
+    engine.override = before;
+  }
+  return undefined;
+});
+
 await test('Node: inspect reads a cross-origin frame\'s node on that frame\'s session', async () => {
   if (needsSmoke()) return needsSmoke();
   const { runtime, cdpPlatform, engine } = smoke;

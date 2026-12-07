@@ -905,7 +905,8 @@ export function isReadOnly(tool, args = {}) {
       // button (daemon review, 2026-09-22: 143-187 trusted wheel events, the wrong onclick ran).
       // Classified by the argument, not by level or page size: the router decides before the page
       // is measured, and both areas change the page at every level.
-      return (a.area ?? 'viewport') === 'viewport';
+      // (3.14) A PDF prints the page (beforeprint/afterprint run, print media applies): not a read.
+      return (a.area ?? 'viewport') === 'viewport' && a.format !== 'pdf';
     case 'browser_console':
       return READ_ONLY_CONSOLE_ACTIONS.has(a.action ?? 'read') && !a.clear;
     case 'browser_network':
