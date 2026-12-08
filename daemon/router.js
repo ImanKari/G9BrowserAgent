@@ -35,6 +35,7 @@ import { tagCode, codeFor, codeOfMessage } from '../extension/lib/errcode.js';
 import { CaptureHealth, classifyCaptureError } from './capture-health.js';
 import { skewOf, skewText } from './skew.js';
 import { controlExtensionsOf } from './settings.js';
+import { nodeMemory } from '../engine/memory.js';
 
 // ------------------------------------------------------------------ pure helpers
 
@@ -2215,11 +2216,23 @@ export class Router {
     const action = args.action ?? 'list';
     switch (action) {
       case 'list':
-        return { engines: this.engineRows() };
+        return this.#engineListWithMemory();
       case 'launch': {
         const { action: _a, lease, stopWhenReleased, ...opts } = args;
         // (3.10) profileFrom: a profile of the agent's own, with the cookies (sign-ins) of another.
-        const info = opts.profileFrom ? await this.engines.launchFromProfile(opts) : await this.engines.launch(opts);
+        let info;
+        try {
+          info = opts.profileFrom ? await this.engines.launchFromProfile(opts) : await this.engines.launch(opts);
+        } catch (err) {
+          // (3.15) A node out of memory fails every launch this way; say so when it is the likely cause.
+          if (/did not become ready/.test(err?.message ?? '')) {
+            const node = await nodeMemory().catch(() => null);
+            if (node?.usedFraction >= 0.7) {
+              err.message += ` This node uses ${Math.round(node.usedFraction * 100)}% of its memory (${Math.round((node.limitBytes ?? 0) / 2 ** 20)} MiB limit), the likely cause: close contexts (action:"context_close") and stop engines you are done with, or use another node.`;
+            }
+          }
+          throw err;
+        }
         if (lease !== true || !info?.engineId) return info;
         // A lease says "I use this browser across my tabs": the daemon stops an engine launched
         // with stopWhenReleased once every lease is released and no connected agent owns a tab
@@ -2286,6 +2299,27 @@ export class Router {
           downloadPath: args.downloadPath,
         });
       }
+      case 'context_close': {
+        // (3.15) Free one context (its pages, workers and their memory) without stopping the engine.
+        const contextId = args.contextId ?? args.context;
+        if (!contextId) throw new Error('action:"context_close" needs contextId (the contextId action:"context" returned; action:"list" lists them).');
+        const engineId = args.engineId ?? this.engines.engineOfContext(contextId);
+        if (!engineId) throw new Error(`No context "${contextId}" in any launched engine. browser_engine action:"list" shows each engine's contexts.`);
+        if (this.registry.engineKind(engineId) !== 'launched') throw new Error(`No launched engine "${engineId}". See browser_engine action:"list".`);
+        const e = this.engines.engines.get(engineId);
+        const inContext = e ? this.engines.tabsOfContext(e, contextId) : [];
+        const others = inContext
+          .map((h) => ({ tabId: h, owner: this.registry.ownerOf(h) }))
+          .filter((t) => t.owner && t.owner !== client.id && this.registry.getClient(t.owner));
+        if (others.length && args.force !== true) {
+          throw new Error(
+            `Context ${contextId} has tabs other agents own: ${others.map((t) => `tab ${t.tabId} (${this.registry.describe(t.owner)})`).join(', ')}. ` +
+              'Closing it would close their work. Ask them to release those tabs, or pass force:true if the user asked for it.',
+          );
+        }
+        if (others.length) this.log(`[ownership] ${this.registry.describe(client.id)} closed context ${contextId} over tabs of ${others.map((t) => this.registry.describe(t.owner)).join(', ')} (force)`);
+        return this.engines.closeContext(engineId, contextId);
+      }
       case 'versions':
         return this.engines.versions({ download: args.download === true, version: args.version ?? null });
       case 'warm':
@@ -2295,8 +2329,29 @@ export class Router {
         if (!args.profile) throw new Error('action:"delete_profile" needs profile (a name from the data folder’s profiles).');
         return this.engines.deleteProfile(String(args.profile));
       default:
-        throw new Error(`Unknown engine action "${action}". Known: launch, list, stop, context, versions, warm, acquire, release, delete_profile.`);
+        throw new Error(`Unknown engine action "${action}". Known: launch, list, stop, context, context_close, versions, warm, acquire, release, delete_profile.`);
     }
+  }
+
+  /**
+   * (3.15) action:"list" with what a scheduler needs to keep a node under its limit: the node's memory
+   * (engine/memory.js nodeMemory) and each launched engine's process-tree RSS. engineRows() stays
+   * synchronous and cheap (the desktop app's live list); this reads /proc, so only on request.
+   */
+  async #engineListWithMemory() {
+    const [node, perEngine] = await Promise.all([
+      nodeMemory().catch((err) => ({ unavailable: err.message })),
+      this.engines.engineMemory?.().catch(() => new Map()) ?? new Map(),
+    ]);
+    const engines = this.engineRows().map((row) => (perEngine.has(row.engineId) ? { ...row, memory: perEngine.get(row.engineId) } : row));
+    return {
+      engines,
+      node: {
+        ...node,
+        launchedEngines: engines.filter((r) => r.kind === 'launched').length,
+        ...(node.nearLimit ? { note: `This node uses ${Math.round(node.usedFraction * 100)}% of its memory: close contexts you are done with (action:"context_close"), stop idle engines, or send new work to another node. Past the limit a launch fails with "did not become ready".` } : {}),
+      },
+    };
   }
 
   /**
@@ -2465,6 +2520,8 @@ export class Router {
         // (3.10) A daemon a service started: said where every agent looks first.
         ...(info.serviceAccount ? { serviceAccount: info.serviceAccount, serviceAccountNote: `This daemon runs as ${info.serviceAccount}: its browsers, downloads and data folder are not the signed-in person's (Edge does not run as SYSTEM). Tell the person: shutting it down in the G9BrowserAgent app (Settings) lets the app start one under their account.` } : {}),
         uptimeMs: info.startedAt ? Date.now() - info.startedAt : null,
+        // (3.15) How full the node is; per engine: browser_engine action:"list".
+        memory: await nodeMemory().catch((err) => ({ unavailable: err.message })),
         project: client.project?.found ? client.project.path : null,
         flowLibrary: client.project?.flowsDir ?? null,
         ...(client.project?.problems?.length ? { projectProblems: client.project.problems } : {}),

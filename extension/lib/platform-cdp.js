@@ -836,6 +836,28 @@ export function registerContext(engineId, browserContextId, { humanize, stealth,
   });
 }
 
+/**
+ * (3.15) Close one created browser context and free what it holds: Target.disposeBrowserContext closes
+ * every page and worker in it. Its tabs are removed here as well, so a browser whose targetDestroyed
+ * events come late leaves no handle behind. The default context is refused (only a stop frees it).
+ * → { closedTabs: [tabId] }
+ */
+export async function disposeContext(engineId, browserContextId, { timeoutMs = 15_000 } = {}) {
+  const engine = engines.get(engineId);
+  if (!engine || engine.closed) throw new Error(`Unknown engine "${engineId}".`);
+  if (!browserContextId || browserContextId === engine.defaultBrowserContextId || browserContextId === engine.defaultContextId) {
+    throw new Error('The default context cannot be closed; stopping the engine frees it.');
+  }
+  const tabs = [...engine.pageTabs.values()]
+    .map((id) => tabsById.get(id))
+    .filter((t) => t && !t.removed && t.browserContextId === browserContextId);
+  await engine.conn.send('Target.disposeBrowserContext', { browserContextId }, null, { timeoutMs });
+  for (const tab of tabs) removeTab(engine, tab, 'target_closed');
+  engine.contexts.delete(browserContextId);
+  engine.downloads.paths.delete(ctxKey(browserContextId));
+  return { closedTabs: tabs.map((t) => t.tabId) };
+}
+
 export function setDefaultContext(engineId, browserContextId) {
   const engine = engines.get(engineId);
   if (!engine) throw new Error(`Unknown engine "${engineId}".`);

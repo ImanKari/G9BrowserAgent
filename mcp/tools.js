@@ -72,11 +72,11 @@ export const TOOLS = [
   {
     name: 'browser_engine',
     description:
-      'Launched browsers (Engine 2): real Chrome, Edge or Chrome for Testing that G9BrowserAgent starts, headless by default (unaffected by the user minimising windows; a headed one must never be minimised). launch, list, stop, context (isolated cookies, proxy, locale, timezone, stealth), acquire/release (hold an engine for a long run), versions, warm (a headed profile for a one-time sign-in). You rarely need launch: browser_tabs action:"open" launches on demand. Guide: background.',
+      'Launched browsers (Engine 2): real Chrome, Edge or Chrome for Testing that G9BrowserAgent starts, headless by default (unaffected by the user minimising windows; a headed one must never be minimised). launch, list (also memory, of the node and each engine), stop, context (isolated cookies, proxy, locale, timezone, stealth; context_close frees one — close each when done), acquire/release (hold an engine for a long run), versions, warm (a headed profile for a one-time sign-in). You rarely need launch: browser_tabs action:"open" launches on demand. Guide: background.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: str('What to do.', { enum: ['launch', 'list', 'stop', 'context', 'versions', 'warm', 'acquire', 'release', 'delete_profile'], default: 'list' }),
+        action: str('What to do.', { enum: ['launch', 'list', 'stop', 'context', 'context_close', 'versions', 'warm', 'acquire', 'release', 'delete_profile'], default: 'list' }),
         lease: bool('For launch: hold this engine for your session (release it with action:"release"; a disconnect releases it too).', false),
         stopWhenReleased: bool('For launch with lease:true: the daemon stops this engine once every holder has released it and no agent owns a tab in it.', false),
         browser: str('For launch/warm: which browser. "auto" = pinned Chrome for Testing if installed, else Edge, else Chrome.', { enum: ['auto', 'edge', 'chrome', 'cft'] }),
@@ -97,12 +97,13 @@ export const TOOLS = [
           properties: { width: { type: 'number' }, height: { type: 'number' } },
         },
         name: str('For launch: a label shown in lists.'),
-        engineId: str('For stop/context/acquire/release: which launched engine (from action:"list"). context defaults to the first running one, launching the default engine if none runs.'),
+        contextId: str('For context_close: the contextId action:"context" returned. Its tabs and workers close and their memory is freed; the default context cannot be closed (stop the engine). Its download folder stays.'),
+        engineId: str('For stop/context/context_close/acquire/release: which launched engine (from action:"list"). context defaults to the first running one, launching the default engine if none runs.'),
         downloadPath: str('For context: folder downloads land in (default: the G9BrowserAgent data folder).'),
         download: bool('For versions: download and verify the pinned Chrome for Testing if it is not installed.', false),
         version: str('For versions with download:true: a specific Chrome for Testing version instead of the pinned one.'),
         url: str('For warm: the page to open for the one-time sign-in.'),
-        force: bool('For stop: close the engine even though other agents own tabs in it. Only when the user asked; it is logged.', false),
+        force: bool('For stop/context_close: close it even though other agents own tabs in it. Only when the user asked; it is logged.', false),
       },
     },
   },
@@ -630,7 +631,7 @@ export const TOOL_NAMES = TOOLS.map((t) => t.name);
 /** Hand-written short texts: "tool" for a tool's description, "tool.arg" for an argument ("" sends none). */
 export const BRIEFS = {
   browser_status: 'Orientation — CALL FIRST: your current tab, engines, agents and what each owns, Stop state. Answers under Stop. guide:"<topic>" returns a guide (no browser needed); guide:"tool:<name>" every argument of a tool. Guide: start.',
-  browser_engine: 'Launched browsers (Engine 2: Chrome/Edge/CfT, headless by default): launch, list, stop, context (cookies, proxy, locale, stealth), acquire/release, versions, warm. Rarely needed: browser_tabs open launches on demand. Guide: background.',
+  browser_engine: 'Launched browsers (Engine 2: Chrome/Edge/CfT, headless by default): launch, list (+memory), stop, context (cookies, proxy, locale, stealth), context_close, acquire/release, versions, warm. Rarely needed: browser_tabs open launches on demand. Guide: background.',
   browser_tabs: 'Tabs in every engine: list, open (becomes your current tab), close, focus, attach (the user\'s tab), claim/release, finish (task done: releases your tabs), popout, handoff (to a launched browser), session, wait (a popup), watch, keep_awake, restore. In the user\'s browser a new tab is in the BACKGROUND: readable, not clickable — focus:true first. Guides: start, sharing, background.',
   browser_snapshot: 'PRIMARY PERCEPTION: the accessibility tree with [ref=eN] on every control, for browser_interact. Fresh one after navigation. Read less: scope, roles/name, interactiveOnly, maxNodes, diff:true. Works on background tabs. Guide: perceive.',
   browser_interact: 'Real, human-like input: click, type, key, scroll, drag, select, upload, set_value. Target a ref, or role+name / selector (nth), waitMs for a late control. delivery other than "delivered" is unproven: verify, never blindly repeat a state-changing action. Guide: act.',
@@ -651,6 +652,7 @@ export const BRIEFS = {
   'browser_engine.profile': '(launch/warm) profile name',
   'browser_engine.profileFrom': '(launch) a profile of your own, with the sign-ins of this one',
   'browser_engine.engineId': '(stop/context/acquire/release) which engine',
+  'browser_engine.contextId': '(context_close) the context to free',
   'browser_engine.headless': '(launch) no window (default true)',
   'browser_tabs.keepAwake': '(open/session) keep a background tab working',
   'browser_tabs.engine': '(open/session/attach) "extension", "launched" or an engineId',

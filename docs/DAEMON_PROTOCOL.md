@@ -298,11 +298,19 @@ next?, bytesBase64}`, chunks up to 8 MiB (4 MiB by default), and only for files 
   `captureUnhealthy [{engineId, since, failures, lastError, note}]` and, when `settings.controlExtensions`
   is set, `controlExtensions {allowed, inThisEngine?: [{id, running, targets:[{type, url, title?}]}], note}`
   (the engine's own status reports `extensionPages`, folded in here).
-* `browser_engine` — launch/list/stop/context/versions/warm on launched engines (EngineManager).
+* `browser_engine` — launch/list/stop/context/context_close/versions/warm on launched engines (EngineManager).
   ***(as built)*** Results: `list` → `{engines}` (the rows above); `launch` → `EngineInfo`; `stop` →
   `{stopped, closedOthersTabs?}`; `context {engineId?, proxy, proxyBypass, locale, timezone, humanize,
   stealth, downloadPath}` → `ContextInfo` + `warnings?` (a locale in another language than the profile's is
-  refused at stealth); `versions {download?, version?}` → as admin `engines.versions`; `warm {profile =
+  refused at stealth) + `note` (close it when done); ***(3.15)*** `context_close {contextId, engineId?, force?}` →
+  `{closed, engineId, closedTabs, downloadPath}` (Target.disposeBrowserContext: its pages and workers close; the
+  default context is refused; refused when another connected agent owns a tab in it unless `force:true`, logged);
+  ***(3.15)*** `list` → `{engines, node}`: each launched row adds `memory {rssBytes, processes} | {rssBytes:null,
+  unavailable}` (the browser's process tree from /proc, Linux only, an upper bound), `contextCount`, `tabCount`, and
+  each context `tabCount`; `node` = `{daemonRssBytes, totalBytes, freeBytes, cgroup?: {limitBytes, usageBytes,
+  workingSetBytes}, limitBytes, usedFraction, nearLimit (≥ 0.85), cpus, loadAvg?, launchedEngines, note?}`;
+  `browser_status` carries the same node block as `daemon.memory`. A `launch` that fails "did not become ready"
+  on a node at ≥ 70 % memory says so; `versions {download?, version?}` → as admin `engines.versions`; `warm {profile =
   'automation', url?, browser?}` → as admin `profiles.warm`.
   `stop` refuses an extension engine (G9BrowserAgent never closes the person's browser), and refuses a launched
   engine in which another connected agent owns a tab (the refusal names them) unless `force:true`

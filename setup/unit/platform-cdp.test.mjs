@@ -91,6 +91,27 @@ class FakeBrowser {
         this.contexts.add(id);
         return { browserContextId: id };
       }
+      case 'Target.disposeBrowserContext': {
+        // As Chrome does: every page of the context closes (detached, then destroyed).
+        if (!this.contexts.has(params.browserContextId)) throw new Error('Failed to find context with id');
+        if (this.lateDestroy) {
+          this.contexts.delete(params.browserContextId);
+          return {};
+        }
+        for (const t of [...this.targets.values()]) {
+          if (t.browserContextId !== params.browserContextId) continue;
+          for (const [sid, sess] of this.sessions) {
+            if (sess.targetId === t.targetId) {
+              this.sessions.delete(sid);
+              this.emit('Target.detachedFromTarget', { sessionId: sid, targetId: t.targetId });
+            }
+          }
+          this.targets.delete(t.targetId);
+          this.emit('Target.targetDestroyed', { targetId: t.targetId });
+        }
+        this.contexts.delete(params.browserContextId);
+        return {};
+      }
       case 'Target.setDiscoverTargets':
         this.discover = true;
         for (const t of this.targets.values()) this.emit('Target.targetCreated', { targetInfo: this.info(t) });
@@ -593,6 +614,33 @@ await test('F1 + P8: every page G9BrowserAgent opens gets a real window of its o
   }
 });
 
+await test('3.15 disposeContext: one context closes with its tabs; the default context is refused', async () => {
+  const { browserContextId: job } = await b1.send('Target.createBrowserContext', {});
+  cdp.registerContext('e1', job, { downloadPath: 'C:\G9BrowserAgent\downloads\job' });
+  const t1 = await cdp.createTab('e1', job, 'https://job.example/1');
+  const t2 = await cdp.createTab('e1', job, 'https://job.example/2');
+  const before = removed.length;
+  const r = await cdp.disposeContext('e1', job);
+  assert.deepEqual(r.closedTabs.sort(), [t1.id, t2.id].sort());
+  assert.equal(cdp.tabInfo(t1.id), null, 'its tabs are gone');
+  assert.deepEqual(removed.slice(before).sort(), [t1.id, t2.id].sort(), 'onRemoved for each, once');
+  assert.equal(cdp.tabInfo(tabA.id)?.engineId, 'e1', 'other tabs stay');
+  assert.ok(!b1.contexts.has(job));
+  // A browser whose targetDestroyed comes late still leaves no handle behind.
+  const { browserContextId: late } = await b1.send('Target.createBrowserContext', {});
+  cdp.registerContext('e1', late, {});
+  const t3 = await cdp.createTab('e1', late, 'https://late.example/');
+  b1.lateDestroy = true;
+  try {
+    assert.deepEqual((await cdp.disposeContext('e1', late)).closedTabs, [t3.id]);
+  } finally {
+    b1.lateDestroy = false;
+  }
+  assert.equal(cdp.tabInfo(t3.id), null);
+  await assert.rejects(cdp.disposeContext('e1', null), /default context/);
+  await assert.rejects(cdp.disposeContext('e1', 'DEFAULT'), /default context/);
+});
+
 await test('windows are synthetic: one per context, focused, create refuses clearly', async () => {
   const wins = await platform.windows.getAll({ populate: true });
   assert.ok(wins.length >= 2);
@@ -1065,6 +1113,39 @@ await test('live: headless Edge — probeCapture captures a throw-away page that
     assert.equal(browserContextIds.length, contextsBefore, 'its context is disposed');
   } finally {
     cdp.unregisterEngine('probe');
+    await h.close();
+  }
+});
+
+await test('live: headless Edge — 3.15 disposeContext closes a context with two open pages and frees its renderers', async () => {
+  if (process.env.G9_UNIT_NO_BROWSER === '1') skip('G9_UNIT_NO_BROWSER=1');
+  const { launchBrowser } = await import('../../engine/launch.js');
+  let h;
+  try {
+    h = await launchBrowser({ browser: 'edge' });
+  } catch (err) {
+    if (/No edge browser was found|not installed/i.test(String(err?.message))) skip(err.message.split('\n')[0]);
+    throw err;
+  }
+  try {
+    await cdp.registerEngine('ctxlive', h.conn, { headless: true });
+    const { browserContextId: job } = await h.conn.send('Target.createBrowserContext', { disposeOnDetach: false });
+    cdp.registerContext('ctxlive', job, {});
+    const a = await cdp.createTab('ctxlive', job, 'data:text/html,<p>a</p>');
+    const b = await cdp.createTab('ctxlive', job, 'data:text/html,<p>b</p>');
+    const gone = [];
+    const off = platform.tabs.onRemoved((id) => gone.push(id));
+    const r = await cdp.disposeContext('ctxlive', job);
+    off?.();
+    assert.deepEqual(r.closedTabs.sort(), [a.id, b.id].sort());
+    assert.deepEqual(gone.sort(), [a.id, b.id].sort(), 'each tab announced removed once');
+    const { browserContextIds } = await h.conn.send('Target.getBrowserContexts');
+    assert.ok(!browserContextIds.includes(job), 'the browser no longer has the context');
+    const { targetInfos } = await h.conn.send('Target.getTargets');
+    assert.ok(!targetInfos.some((t) => t.browserContextId === job), 'no page of it is left');
+    assert.equal((await h.conn.send('Browser.getVersion')).product.length > 0, true, 'the browser still answers');
+  } finally {
+    cdp.unregisterEngine('ctxlive');
     await h.close();
   }
 });

@@ -1726,7 +1726,7 @@ test('mcp tools: fifteen tools, valid schemas, session on every tab tool, v2 ins
     ['list', 'open', 'close', 'focus', 'attach', 'detach', 'claim', 'release', 'finish', 'popout', 'handoff', 'session', 'sessions', 'end_session', 'wait', 'watch', 'keep_awake', 'restore']);
   const engine = TOOLS.find((t) => t.name === 'browser_engine');
   // acquire/release: a run HOLDS a launched engine across its tabs (engine leases, 2026-09-22).
-  assert.deepEqual(engine.inputSchema.properties.action.enum, ['launch', 'list', 'stop', 'context', 'versions', 'warm', 'acquire', 'release', 'delete_profile']);
+  assert.deepEqual(engine.inputSchema.properties.action.enum, ['launch', 'list', 'stop', 'context', 'context_close', 'versions', 'warm', 'acquire', 'release', 'delete_profile']);
   assert.ok('lease' in engine.inputSchema.properties && 'stopWhenReleased' in engine.inputSchema.properties);
   const shot = TOOLS.find((t) => t.name === 'browser_screenshot');
   // An element/full-page capture is an action: no read-only hint, and the description says so.
@@ -3905,6 +3905,119 @@ test('3.11 version skew: every error of a relayed call names it (and the likely 
   assert.doesNotMatch(err2.message, /This tab is in the extension/);
 });
 
+test('3.15: closeContext frees one created context; the default one is refused; the result of context says to close it', async () => {
+  // Field report, 2026-12-08: a context per replay job lived until its engine stopped; the node hit its
+  // memory limit and every launch failed "did not become ready".
+  const reg = new Registry();
+  const m = new EngineManager({ home: TMP, registry: reg, settings: { get: () => ({ ...DEFAULTS }) } });
+  m.ready = Promise.resolve();
+  const disposed = [];
+  const tabs = new Map([[11, { engineId: 'launched-1', browserContextId: 'CTX-1' }], [12, { engineId: 'launched-1', browserContextId: 'D' }]]);
+  m.cdp = {
+    tabInfo: (id) => tabs.get(id) ?? null,
+    tabsOf: () => [...tabs.keys()],
+    registerContext: () => {},
+    configureContextDownloads: async () => {},
+    disposeContext: async (engineId, ctx) => { disposed.push(ctx); tabs.delete(11); return { closedTabs: [11] }; },
+  };
+  m.engines.set('launched-1', {
+    info: { engineId: 'launched-1', stealth: 'off', humanize: 'human' },
+    conn: { send: async () => ({ browserContextId: 'CTX-1' }) },
+    contexts: new Map([['D', { contextId: 'D', isDefault: true }]]), defaultContextId: 'D', initialBlank: null, ready: true, closing: false,
+  });
+  reg.addLaunchedEngine({ engineId: 'launched-1' });
+  const ctx = await m.createContext('launched-1', {});
+  assert.match(ctx.note, /"context_close" contextId:"CTX-1"/);
+  const row = m.list()[0];
+  assert.equal(row.contextCount, 2);
+  assert.equal(row.contexts.find((c) => c.contextId === 'CTX-1').tabCount, 1);
+  assert.equal(row.contexts.find((c) => c.contextId === 'D').tabCount, 1);
+  assert.equal(m.engineOfContext('CTX-1'), 'launched-1');
+  await assert.rejects(m.closeContext('launched-1', 'D'), /default context/);
+  await assert.rejects(m.closeContext('launched-1', 'default'), /default context/);
+  await assert.rejects(m.closeContext('launched-1', 'nope'), /No context "nope"[\s\S]*CTX-1/);
+  const r = await m.closeContext('launched-1', 'CTX-1');
+  assert.deepEqual(disposed, ['CTX-1']);
+  assert.deepEqual(r.closedTabs, [11]);
+  assert.equal(r.closed, 'CTX-1');
+  assert.equal(m.list()[0].contextCount, 1);
+  assert.equal(m.engineOfContext('CTX-1'), null);
+});
+
+test('3.15: router context_close finds the engine, refuses another agent\'s tab without force; list carries node memory', async () => {
+  const reg = new Registry();
+  const closed = [];
+  const fakeEngine = { info: { engineId: 'launched-1' } };
+  const engines = {
+    ...stubEngines(),
+    available: () => true,
+    engines: new Map([['launched-1', fakeEngine]]),
+    engineOfContext: (c) => (c === 'CTX-1' ? 'launched-1' : null),
+    tabsOfContext: () => [7],
+    closeContext: async (engineId, contextId) => { closed.push({ engineId, contextId }); return { closed: contextId, engineId, closedTabs: [7] }; },
+    engineMemory: async () => new Map([['launched-1', { rssBytes: 123, processes: 4 }]]),
+    list: () => [{ engineId: 'launched-1', kind: 'launched', contexts: [], tabs: [7] }],
+  };
+  reg.addLaunchedEngine({ engineId: 'launched-1' });
+  const router = new Router({ registry: reg, engines, settings: { get: () => ({ ...DEFAULTS }) }, version: '2.0.0', info: () => ({ pid: 1, port: 18001, home: os.tmpdir(), startedAt: Date.now() }), timeoutMs: 2_000 });
+  const a = agent(reg, 'a');
+  const b = agent(reg, 'b');
+  reg.bindHandle(7, 'launched-1');
+  reg.claim(7, b.id);
+  await assert.rejects(router.call(a, 'browser_engine', { action: 'context_close' }), /needs contextId/);
+  await assert.rejects(router.call(a, 'browser_engine', { action: 'context_close', contextId: 'nope' }), /No context "nope"/);
+  await assert.rejects(router.call(a, 'browser_engine', { action: 'context_close', contextId: 'CTX-1' }), /tabs other agents own[\s\S]*force:true/);
+  assert.equal(closed.length, 0);
+  const r = await router.call(b, 'browser_engine', { action: 'context_close', contextId: 'CTX-1' });
+  assert.equal(r.closed, 'CTX-1');
+  assert.deepEqual(closed, [{ engineId: 'launched-1', contextId: 'CTX-1' }]);
+  const listed = await router.call(a, 'browser_engine', { action: 'list' });
+  assert.equal(listed.engines.find((e) => e.engineId === 'launched-1').memory.rssBytes, 123);
+  assert.equal(typeof listed.node.daemonRssBytes, 'number');
+  assert.equal(typeof listed.node.usedFraction, 'number');
+  assert.equal(listed.node.launchedEngines, 1);
+  const status = await router.call(a, 'browser_status', {});
+  assert.equal(typeof status.daemon.memory.totalBytes, 'number');
+});
+
+test('3.15: engine/memory.js reads a process tree and a cgroup (v2 and v1) from fake /proc and /sys', async () => {
+  const { processTreeMemory, cgroupMemory, nodeMemory } = await import('../../engine/memory.js');
+  const root = fs.mkdtempSync(path.join(TMP, 'proc-'));
+  const proc = (pid, ppid, kb) => {
+    fs.mkdirSync(path.join(root, String(pid)), { recursive: true });
+    fs.writeFileSync(path.join(root, String(pid), 'status'), `Name:\tx\nPPid:\t${ppid}\nVmRSS:\t ${kb} kB\n`);
+  };
+  proc(1, 0, 1000); proc(100, 1, 200); proc(101, 100, 50); proc(102, 101, 25); proc(200, 1, 999);
+  fs.mkdirSync(path.join(root, 'self'));
+  assert.deepEqual(await processTreeMemory(100, { procRoot: root, platform: 'linux' }), { rssBytes: 275 * 1024, processes: 3 });
+  assert.match((await processTreeMemory(555, { procRoot: root, platform: 'linux' })).unavailable, /not running/);
+  assert.match((await processTreeMemory(100, { procRoot: root, platform: 'win32' })).unavailable, /Linux only/);
+  assert.match((await processTreeMemory(null, { procRoot: root, platform: 'linux' })).unavailable, /not known/);
+
+  const v2 = fs.mkdtempSync(path.join(TMP, 'cg2-'));
+  fs.writeFileSync(path.join(v2, 'memory.current'), '3000000000\n');
+  fs.writeFileSync(path.join(v2, 'memory.max'), '3221225472\n');
+  fs.writeFileSync(path.join(v2, 'memory.stat'), 'anon 1\ninactive_file 200000000\nactive_file 5\n');
+  assert.deepEqual(await cgroupMemory({ root: v2, platform: 'linux' }), { limitBytes: 3221225472, usageBytes: 3000000000, workingSetBytes: 2800000000 });
+  const node = await nodeMemory({ root: v2, platform: 'linux', totalBytes: 16 * 2 ** 30, freeBytes: 8 * 2 ** 30, daemonRssBytes: 1 });
+  assert.equal(node.limitBytes, 3221225472, 'the container limit, not the machine');
+  assert.equal(node.nearLimit, true);
+  assert.equal(node.usedFraction, 0.869);
+  fs.writeFileSync(path.join(v2, 'memory.max'), 'max\n');
+  const unlimited = await nodeMemory({ root: v2, platform: 'linux', totalBytes: 16 * 2 ** 30, freeBytes: 12 * 2 ** 30, daemonRssBytes: 1 });
+  assert.equal(unlimited.limitBytes, 16 * 2 ** 30);
+  assert.equal(unlimited.usedFraction, 0.25);
+  assert.equal(unlimited.nearLimit, false);
+
+  const v1 = fs.mkdtempSync(path.join(TMP, 'cg1-'));
+  fs.mkdirSync(path.join(v1, 'memory'));
+  fs.writeFileSync(path.join(v1, 'memory', 'memory.usage_in_bytes'), '500');
+  fs.writeFileSync(path.join(v1, 'memory', 'memory.limit_in_bytes'), '9223372036854771712');
+  fs.writeFileSync(path.join(v1, 'memory', 'memory.stat'), 'total_inactive_file 100\n');
+  assert.deepEqual(await cgroupMemory({ root: v1, platform: 'linux' }), { limitBytes: null, usageBytes: 500, workingSetBytes: 400 });
+  assert.equal(await cgroupMemory({ root: v1, platform: 'win32' }), null);
+});
+
 // ------------------------------------------------------------------ run
 
 try {
@@ -3922,3 +4035,4 @@ try {
   fs.rmSync(TMP, { recursive: true, force: true });
 }
 process.exit(process.exitCode ?? 0);
+

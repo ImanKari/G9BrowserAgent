@@ -29,6 +29,7 @@ import { chromeCookiesToCdp, seedStorageScript, storageEntries, originOf, NOT_TR
 import { fallbackIsReadOnly } from '../daemon/router.js';
 import { controlExtensionsOf } from '../daemon/settings.js';
 import { fileInfo as defaultFileInfo } from '../daemon/evidence.js';
+import { processTreeMemory } from './memory.js';
 
 const EXT = new URL('../extension/', import.meta.url);
 /** (3.13) Profiles made by launch ephemeral:true; anything with this prefix and no browser is swept. */
@@ -341,9 +342,39 @@ export class EngineManager {
       // An engine still being set up, or being stopped, is listed as such: nothing may be handed it.
       ...(e.ready === false ? { starting: true } : {}),
       ...(e.closing ? { stopping: true } : {}),
-      contexts: [...e.contexts.values()].map((c) => ({ ...c })),
+      contexts: [...e.contexts.values()].map((c) => ({ ...c, tabCount: this.tabsOfContext(e, c.contextId).length })),
+      contextCount: e.contexts.size,
       tabs: this.registry.handlesOf(e.info.engineId),
+      tabCount: this.registry.handlesOf(e.info.engineId).length,
     };
+  }
+
+  /** The tab handles of one context of an engine (the default context also takes tabs that name none). */
+  tabsOfContext(e, contextId) {
+    if (!this.cdp) return [];
+    let handles;
+    try {
+      handles = pick(this.cdp, 'tabsOf')?.(e.info.engineId) ?? [];
+    } catch {
+      return [];
+    }
+    const isDefault = contextId === e.defaultContextId;
+    return handles.filter((h) => {
+      const ctx = this.#tabInfo(h)?.browserContextId ?? null;
+      return ctx === contextId || (isDefault && (ctx == null || !e.contexts.has(ctx)));
+    });
+  }
+
+  /**
+   * (3.15) Memory of every launched engine's process tree (engine/memory.js; Linux only).
+   * → Map engineId → { rssBytes, processes } | { rssBytes: null, unavailable }
+   */
+  async engineMemory() {
+    const out = new Map();
+    await Promise.all([...this.engines.values()].map(async (e) => {
+      out.set(e.info.engineId, await processTreeMemory(e.info.pid ?? null).catch((err) => ({ rssBytes: null, unavailable: err.message })));
+    }));
+    return out;
   }
 
   #requireEngine(engineId) {
@@ -1142,7 +1173,43 @@ export class EngineManager {
     };
     e.contexts.set(browserContextId, ctx);
     this.emit('engines', { engines: this.list() });
-    return { ...ctx, ...(warnings.length ? { warnings } : {}) };
+    return {
+      ...ctx,
+      ...(warnings.length ? { warnings } : {}),
+      // (3.15) Said where it is read: a context per job that is never closed filled a node's memory.
+      note: `It keeps its memory until closed: browser_engine action:"context_close" contextId:"${browserContextId}" when you are done.`,
+    };
+  }
+
+  /**
+   * (3.15) Close one context made with createContext: its pages and workers close and the browser frees
+   * their memory. Field report, 2026-12-08: a context opened per replay job lived until its engine
+   * stopped, and a node reached its memory limit. The default context is refused (a stop frees it);
+   * the context's download folder is kept (files saved there are evidence).
+   * → { closed, engineId, closedTabs, downloadPath }
+   */
+  async closeContext(engineId, contextId) {
+    await this.#requireReady();
+    const e = await this.#usableEngine(engineId);
+    if (contextId === 'default' || contextId === e.defaultContextId) {
+      throw new Error(`${contextId} is ${engineId}'s default context: it lives as long as the engine. Stop the engine (browser_engine action:"stop") to free it.`);
+    }
+    const ctx = e.contexts.get(contextId);
+    if (!ctx) {
+      const made = [...e.contexts.values()].filter((c) => !c.isDefault).map((c) => c.contextId);
+      throw new Error(`No context "${contextId}" in ${engineId}.${made.length ? ` Its contexts: ${made.join(', ')}.` : ' It has none besides the default.'}`);
+    }
+    const { closedTabs } = await pick(this.cdp, 'disposeContext')(engineId, contextId);
+    e.contexts.delete(contextId);
+    this.log(`[engine2] ${engineId}: context ${contextId} closed${closedTabs.length ? ` with tab(s) ${closedTabs.join(', ')}` : ''}`);
+    this.emit('engines', { engines: this.list() });
+    return { closed: contextId, engineId, closedTabs, downloadPath: ctx.downloadPath ?? null };
+  }
+
+  /** The engine a context belongs to, or null. */
+  engineOfContext(contextId) {
+    for (const e of this.engines.values()) if (e.contexts.has(contextId)) return e.info.engineId;
+    return null;
   }
 
   /**

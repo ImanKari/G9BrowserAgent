@@ -248,6 +248,7 @@ configure({
 registerEngine(engineId: string, conn: CdpConnection, opts?: { imageContextId?: string, headless?: boolean }): Promise<void>
 unregisterEngine(engineId): void               // marks its tabs gone, emits onRemoved + onDetach('target_closed')
 registerContext(engineId, browserContextId, { humanize?, stealth?, downloadPath? }): void
+disposeContext(engineId, browserContextId, { timeoutMs = 15000 }?): Promise<{ closedTabs }>   // (3.15) not the default context
 setDefaultContext(engineId, browserContextId|null): void       // where tabs.create() opens by default
 createTab(engineId, browserContextId|null, url): Promise<Tab>   // explicit placement (daemon `open`)
 tabInfo(tabId): { engineId, targetId, sessionId, browserContextId, openerTabId? } | null   // (3.13) openerTabId
@@ -786,6 +787,9 @@ class EngineManager {
   list(): EngineInfo[]
   createContext(engineId, { proxy, proxyBypass, locale, timezone, humanize, stealth, downloadPath }): Promise<ContextInfo>
   openTab(engineId, contextId|null, url): Promise<{ tabId, engineId, contextId, url }>
+  // (3.15) closeContext(engineId, contextId): Promise<{ closed, engineId, closedTabs, downloadPath }> — not the default
+  // context; engineOfContext(contextId), tabsOfContext(engine, contextId), engineMemory(): Map engineId → memory
+  // (engine/memory.js: nodeMemory(), processTreeMemory(pid), cgroupMemory())
   runTool(tool, args, caller): Promise<any>          // extension/tools/index.js runTool with platform-cdp
   owns(tabId): boolean
   handoffImport(payload, { engineId?, contextId?, launch = true, includeStorage = true, matchViewport = false, caller? }):

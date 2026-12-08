@@ -380,7 +380,7 @@ Agents are told to call `browser_status` first. It reports:
 | Tool | What it does |
 |---|---|
 | `browser_status` | Orientation: current tab, page health, engines, agents, ownership, halts, capabilities. The daemon answers it, and it still answers while Stop is pressed. (3.5) `callId` (with `waitMs`) says how one call ended, `calls:true` lists your recent calls — see [Calls that outlive their client](#calls-that-outlive-their-client). |
-| `browser_engine` | **New in v2.** Launched browsers: `launch`, `list`, `stop`, `context`, `versions`, `warm`, `acquire`, `release`. (3.13) `delete_profile` (`profile`; refused while an engine runs it) and `launch ephemeral:true` (a throw-away profile deleted when the engine stops or exits; a dead daemon's leftovers are swept at the next start). |
+| `browser_engine` | **New in v2.** Launched browsers: `launch`, `list`, `stop`, `context`, `context_close` (3.15), `versions`, `warm`, `acquire`, `release`. (3.13) `delete_profile` (`profile`; refused while an engine runs it) and `launch ephemeral:true` (a throw-away profile deleted when the engine stops or exits; a dead daemon's leftovers are swept at the next start). |
 | `browser_tabs` | Tabs across all engines: `list`, `open`, `close`, `focus`, `attach`, `claim`, `release`, `popout`, `handoff`, `session`, `sessions`, `end_session`, `wait`, and (3.2) `watch`: a [live view](#the-live-view) of a tab for you. (3.4) `open`/`session` take `keepAwake:true` and `keep_awake` keeps a background tab working (focus emulation, page lifecycle active); `open session:"x"` names the tab; `close` and `focus` never wait behind a stuck call. (3.5) `detach`; `release` in your own browser also detaches the debugger; `close leaveWithoutAsking:true`; `handoff profile:"…"` (with `proxy`, `headless`, `stealth`, `locale`, `timezone`) keeps the login in that profile. |
 | `browser_snapshot` | Accessibility tree with a `[ref=eN]` handle on every interactive element. This is the **primary perception** tool. (3.4) `scope` (a ref or CSS selector), `roles`/`name` (regex) filters, `interactiveOnly`, `includeText:false`, `maxNodes`, and `diff:true` (only what changed since your previous diff snapshot; refs are stable per element). |
 | `browser_interact` | `click`, `double_click`, `right_click`, `hover`, `type`, `key`, `scroll`, `drag`, `select`, `upload`, and (3.5) `set_value`. Trusted input, humanized by default; every result reports `delivery`. (3.5) The target can be named without a snapshot — `role` + `name`, or a `selector`, with `nth` — and `waitMs` waits for it; see [Targets, retries and values](#targets-retries-and-values). |
@@ -428,6 +428,17 @@ is another agent's, the call is refused with `[code: tab_in_use]`, naming that a
 - **`context`** creates an isolated browser context inside an engine: its own cookies, with an
   optional proxy, locale, timezone, humanize or stealth level, and download folder. Use a context
   per simulated user.
+- **`context_close`** (3.15, `contextId`) closes one context made with `context`: its tabs and workers
+  close and the browser frees their memory; its download folder stays. The default context lives until
+  the engine stops. It refuses a context where another connected agent owns a tab unless `force:true`.
+  A context per job should be closed when the job ends: an open context keeps its memory until the
+  engine stops, and a node past its memory limit fails every launch with "did not become ready".
+- **`list`** (3.15) also says how full the node is: `node` has the daemon's RSS, the machine's total and
+  free memory, in a container the cgroup's limit and working set, `usedFraction` and `nearLimit` (from
+  85 %). Each launched engine has `memory.rssBytes` (its whole process tree; measured on Linux only, and
+  an upper bound because shared pages count once per process), `contextCount`, `tabCount`, and each
+  context its `tabCount`. `browser_status` carries the node block as `daemon.memory`. A scheduler sends
+  no new work to a node that is `nearLimit`.
 - **`stop`** closes a launched engine. It refuses the extension, because G9BrowserAgent never closes a person's
   browser. It also refuses an engine where another connected agent owns a tab, or that another
   client holds with `acquire` (a runner between two flows owns no tab), unless `force:true`, which

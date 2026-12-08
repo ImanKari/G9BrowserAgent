@@ -385,6 +385,13 @@ cookies (sign the source in once: \`warm\`, or \`handoff\` a tab of the user's b
 - A **profile** keeps cookies and history between runs (one browser at a time per profile). \`warm\` opens a
   profile HEADED so the user can sign in once.
 - \`context\` makes an isolated context (own cookies; optional proxy, locale, timezone, stealth).
+- \`context_close contextId:"…"\` closes one: its tabs and workers close and the browser frees their memory
+  (the default context lives until \`stop\`). A context per job? Close it when the job ends: an open context keeps its
+  memory until the engine stops, and a node past its memory limit fails every launch ("did not become ready").
+- \`list\` also reports memory: \`node\` (the daemon's RSS, the machine's or container's limit, \`usedFraction\`,
+  \`nearLimit\` from 85 %) and per launched engine \`memory.rssBytes\` (its process tree, Linux only; an upper bound),
+  \`contextCount\`, \`tabCount\` and each context's \`tabCount\`. \`browser_status\` carries \`daemon.memory\`. A scheduler
+  sends no new work to a node that is \`nearLimit\`.
 - \`acquire\`/\`release\` hold an engine across your tabs, so a long run is not stopped by another agent finishing
   first (\`launch lease:true stopWhenReleased:true\` stops it once the last holder releases it).
 - \`versions\` lists installed browsers and the pinned Chrome for Testing (\`download:true\` fetches it).

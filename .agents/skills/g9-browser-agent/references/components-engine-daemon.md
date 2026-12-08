@@ -52,6 +52,11 @@
   switches only) is added to every launch, before the caller's `extraArgs`; `buildArgs` still refuses
   the switches it owns. The browser node sets `--no-sandbox --test-type` (a container has no user
   namespaces for Chrome's sandbox; the container is the sandbox).
+  (3.15) `closeContext` frees one created context (platform-cdp `disposeContext`, tabs removed at once, the
+  download folder kept; never the default context). `engine/memory.js` measures the node (daemon RSS,
+  cgroup limit and working set, `nearLimit` ≥ 85 %) and each engine's process tree from /proc (Linux only;
+  elsewhere `unavailable`): read only by `browser_engine list` and `browser_status`, never by `engineRows()`
+  (the desktop's live list stays synchronous).
 
 ## 6.6 `daemon/` — g9d
 

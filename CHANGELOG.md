@@ -5,6 +5,37 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-08 — v3.15.0: close one browser context; memory of the node and of each engine
+
+**Why.** A production scan on two browser nodes (one Engine 2 per scan, a context per replay job) reached a node's
+3 GiB container limit: a context lived until its engine stopped, so nothing was ever freed. From then on every
+`browser_engine launch` failed "did not become ready: Browser.getVersion did not return after 30s", and the
+scheduler, which could only count engines, kept sending work to that node.
+
+- **`browser_engine action:"context_close" contextId:"…"`** (`EngineManager.closeContext`, platform-cdp
+  `disposeContext`): `Target.disposeBrowserContext` closes the context's pages and workers and the browser frees
+  their memory. Its tabs are removed at once (a browser whose `targetDestroyed` comes late leaves no handle), each
+  announced removed once. The default context is refused (only a stop frees it); a context where another connected
+  agent owns a tab is refused unless `force:true` (logged). Its download folder stays. `engineId` is optional: the
+  engine is found from the context. `action:"context"` now returns a `note` saying to close it when done.
+- **Memory in `browser_engine list`** (`engine/memory.js`): `node` = the daemon's RSS, the machine's total and free,
+  in a container the cgroup's limit and working set (v2 `memory.max`/`memory.current` minus `inactive_file`, v1 the
+  same files; usage as `docker stats` counts it), `usedFraction`, `nearLimit` (≥ 0.85) with a note, `cpus`,
+  `loadAvg`, `launchedEngines`. Each launched engine: `memory {rssBytes, processes}` — its whole process tree read
+  from `/proc` (Linux only, elsewhere `unavailable`; an upper bound, shared pages count per process) — plus
+  `contextCount`, `tabCount`, and each context's `tabCount`. `browser_status` carries the node block as
+  `daemon.memory`. `engineRows()` stays synchronous: /proc is read only on these two calls.
+- **A launch that fails "did not become ready" on a node at ≥ 70 % memory** now says memory is the likely cause and
+  what to free.
+- **Bug fixed: `delete_profile` right after a stop failed `EPERM`** on Windows (rename of the profile folder while
+  Edge's helper processes still held it; found by the Engine 2 live suite, wholepage section). The rename is retried
+  for up to 5 s on EPERM/EBUSY/EACCES, then reported by name (`engine/profile.js remove`).
+- Tests: `platform-cdp.test.mjs` "3.15 disposeContext" (fake browser, late destroy, default refused) and "live:
+  headless Edge — 3.15 disposeContext …" (two open pages, the context and its targets gone, the browser answers);
+  `daemon.test.mjs` "3.15: closeContext …", "router context_close …", "engine/memory.js …" (fake /proc and cgroup
+  v1/v2). `processTreeMemory` and `nodeMemory` checked against a real Linux kernel (WSL, node 24).
+- Docs: `REFERENCE.md`, `DAEMON_PROTOCOL.md`, `ARCHITECTURE_V2.md`, the background guide, `components-engine-daemon.md`.
+
 ## 2026-12-07 — v3.14.0: PDF from Chrome's own print engine (browser_screenshot format:"pdf")
 
 **Why.** A website-review consumer prints its executive report, authorization letter and offer annex from its own

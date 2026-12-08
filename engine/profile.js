@@ -168,8 +168,21 @@ export async function remove(name, { home = g9Home() } = {}) {
     const use = await profileInUse(dir);
     if (use.inUse) throw new Error(`Profile "${name}" is in use by a running browser (${use.how}); stop that engine first.`);
     // Rename first so a half-deleted profile is never mistaken for a usable one.
+    // (3.15) On Windows a stopped browser's helper processes can hold the folder for a moment after the
+    // stop returned: the rename failed EPERM right after a stop (Engine 2 live suite, 2026-12-08). Retried for
+    // up to 5 s; a profile still locked after that is reported.
     const trash = `${dir}.removing-${process.pid}-${Date.now()}`;
-    await rename(dir, trash);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await rename(dir, trash);
+        break;
+      } catch (err) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(err?.code) || attempt >= 20) {
+          throw new Error(`Profile "${name}" could not be removed: ${err.code ?? err.message} (a process still holds its folder ${dir}). Try again in a few seconds.`);
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
     await rm(trash, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   await rm(metaPath(name, home), { force: true });
