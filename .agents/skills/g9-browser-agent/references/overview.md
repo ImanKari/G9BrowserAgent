@@ -102,7 +102,8 @@ G9BrowserAgent/
 │                                 router.js, handoff.js, storage.js, evidence.js, scheduler.js, settings.js,
 │                                 paths.js, home-lock.js, project.js, flows.js, extension-update.js,
 │                                 calls.js (3.5: the call log — call ids, opId, pending answers, late outcomes),
-│                                 hostwatch.js (3.8.7: memory of the local servers under test and of the daemon),
+│                                 hostwatch.js (3.8.7: memory of the local servers under test and of the daemon;
+│                                 3.16: the engine guard — Engine 2 browsers warned about, stopped past a limit),
 │                                 survivors.js (3.10: the launched engines and tabs a restart would take),
 │                                 partial.js (3.11: a finished download left as .crdownload, recovered on request),
 │                                 capture-health.js (3.11: per-engine screenshot health), skew.js (3.11: the arguments

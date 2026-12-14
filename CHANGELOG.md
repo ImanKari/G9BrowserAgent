@@ -5,6 +5,37 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-15 — v3.16.0: the engine guard — a launched browser that eats the machine is warned about, then stopped
+
+**Why.** Field report, 2026-12-11, the owner's workstation: a headless Chrome for Testing (Engine 2, profile
+`automation`) that another agent drove on a presentation page and a local preview server held **48 GB in its GPU
+process and 6.7 GB in one renderer** 25 minutes after it started, using ~16 % of a 20-thread CPU. Nothing told the
+agent or the person: the host watch (3.8.7) watched only local servers under test and the daemon, and
+`browser_engine list` reported an engine's memory on Linux only.
+
+- **The engine guard** (`daemon/hostwatch.js`, `EngineManager.engineProcesses`): every 2 minutes each ready launched
+  engine is asked for its processes (CDP `SystemInfo.getProcessInfo`: pid, type, CPU seconds — the browser's own
+  list, no process-tree walk) and their memory is read (`engine/memory.js pidMemory`: one `tasklist` on Windows, one
+  `ps` on macOS, /proc on Linux). New `settings.hostWatch` keys: `engineWarnMb` 6144, `engineStopMb` 16384,
+  `engineCpuCores` 4 (0 turns one off; a settings file without them stays valid). Over `engineWarnMb`, growing faster
+  than `growthMbPerHour`, or on `engineCpuCores`+ cores between two samples → a `hostWarning` (once per agent, as
+  before) naming the biggest kind of process (summed: renderers are many) and up to five tabs. Over `engineStopMb` —
+  or over `engineWarnMb` while the machine has under 5 % memory free — the engine is **stopped** (`EngineManager.stop`:
+  graceful, session cookies kept) and a `level:"stop"` warning stays in `hostWarnings` for 30 minutes so every
+  agent learns why its tabs are gone; the next `browser_tabs open` launches a fresh browser.
+- **`browser_engine list` memory on every platform:** where /proc is not (Windows, macOS) an engine's `memory` now
+  comes from its own process list, with `byType` (GPU process, renderers, …). Was `unavailable`.
+- `limitMb` and `growthMbPerHour` both 0 still turn the SERVER watch off (no probing); the engine guard has its own keys.
+- **Not a frame-rate cap.** Measured 2026-12-14 (temp profile, CfT 153, the same page, 5 min, with and without a
+  screencast plus a screenshot every 2 s): memory stayed flat at ~0.7 GB, so the 48 GB did not come from the page
+  alone (the leak was not reproduced); CPU did reproduce — the page alone kept ~4 cores busy (renderer 1.7, GPU 2.3)
+  because a headless browser draws on the CPU. CfT's `--disable-frame-rate-limit` stays (`engine/launch.js`: without
+  it input reaches the page at 10 Hz); the CPU check tells the agent instead.
+- Live check: a temp daemon (temp `G9_HOME`, random port, headless Edge) with a 0.9 GB stop limit warned at 126 s,
+  stopped the engine in the same tick and reported the stop; two bugs found there and fixed: the biggest process was a
+  single process (the browser process, 0.2 GB) rather than the biggest kind (renderers, 0.6 GB), and the "over"
+  warning of the stopping tick was reported next to the stop until the next tick.
+
 ## 2026-12-08 — v3.15.0: close one browser context; memory of the node and of each engine
 
 **Why.** A production scan on two browser nodes (one Engine 2 per scan, a context per replay job) reached a node's

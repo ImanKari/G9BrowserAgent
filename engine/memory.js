@@ -13,8 +13,13 @@
  * - `processTreeMemory(pid)`: the RSS summed over a browser's process tree. Linux only (/proc): the
  *   nodes run there, and Windows/macOS have no cheap way without spawning a process per call. The sum
  *   counts pages shared between Chrome's processes more than once, so it is an upper bound.
+ * - (3.16) `pidMemory(pids)` / `processListMemory(list)`: the memory of the processes a browser lists itself
+ *   (CDP SystemInfo.getProcessInfo), on every platform — one `tasklist` on Windows, one `ps` on macOS,
+ *   /proc on Linux — with the share of each process type. Used where /proc is not, and by the engine guard
+ *   (daemon/hostwatch.js).
  */
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,4 +129,69 @@ export async function processTreeMemory(rootPid, { procRoot = '/proc', platform 
     stack.push(...(children.get(pid) ?? []));
   }
   return { rssBytes, processes };
+}
+
+const run = (cmd, args) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 15_000, windowsHide: true, maxBuffer: 16 * 2 ** 20 }, (err, stdout) => resolve(err ? null : String(stdout)));
+  });
+
+/** Windows: `tasklist /FO CSV /NH` → pid → { name, mb } (working set; the digits of "1,706,123 K" in any locale). */
+export function parseTasklist(text) {
+  const out = new Map();
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const cols = [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    if (cols.length < 5) continue;
+    const pid = Number(cols[1]);
+    const kb = Number(cols[cols.length - 1].replace(/\D/g, ''));
+    if (Number.isInteger(pid) && Number.isFinite(kb)) out.set(pid, { name: cols[0], mb: Math.round(kb / 1024) });
+  }
+  return out;
+}
+
+/**
+ * (3.16) Memory of the given processes, in MB → Map pid → mb. Windows: one `tasklist` (working set);
+ * Linux: /proc/<pid>/status VmRSS; macOS: one `ps`. A process that is gone is absent.
+ */
+export async function pidMemory(pids, platform = process.platform) {
+  const out = new Map();
+  const want = [...new Set(pids)].filter((p) => Number.isInteger(p) && p > 0);
+  if (!want.length) return out;
+  if (platform === 'win32') {
+    const procs = parseTasklist(await run('tasklist', ['/FO', 'CSV', '/NH']));
+    for (const pid of want) if (procs.has(pid)) out.set(pid, procs.get(pid).mb);
+    return out;
+  }
+  if (platform === 'darwin') {
+    for (const line of String(await run('ps', ['-o', 'pid=,rss=', '-p', want.join(',')]) ?? '').split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)/.exec(line);
+      if (m) out.set(Number(m[1]), Math.round(Number(m[2]) / 1024));
+    }
+    return out;
+  }
+  for (const pid of want) {
+    try {
+      const m = /VmRSS:\s+(\d+)\s*kB/.exec(await fs.readFile(`/proc/${pid}/status`, 'utf8'));
+      if (m) out.set(pid, Math.round(Number(m[1]) / 1024));
+    } catch { /* gone */ }
+  }
+  return out;
+}
+
+/**
+ * (3.16) The memory of a browser from its own process list (CDP SystemInfo.getProcessInfo → [{ id, type }]),
+ * on every platform. → { rssBytes, processes, byType: { gpu-process: bytes, renderer: bytes, … } }
+ */
+export async function processListMemory(processes, { memoryOf = pidMemory } = {}) {
+  const mem = await memoryOf(processes.map((p) => p.id));
+  const byType = {};
+  let mb = 0;
+  let n = 0;
+  for (const p of processes) {
+    if (!mem.has(p.id)) continue;
+    n += 1;
+    mb += mem.get(p.id);
+    byType[p.type] = (byType[p.type] ?? 0) + mem.get(p.id) * 2 ** 20;
+  }
+  return { rssBytes: mb * 2 ** 20, processes: n, byType };
 }

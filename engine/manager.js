@@ -29,7 +29,7 @@ import { chromeCookiesToCdp, seedStorageScript, storageEntries, originOf, NOT_TR
 import { fallbackIsReadOnly } from '../daemon/router.js';
 import { controlExtensionsOf } from '../daemon/settings.js';
 import { fileInfo as defaultFileInfo } from '../daemon/evidence.js';
-import { processTreeMemory } from './memory.js';
+import { processListMemory, processTreeMemory } from './memory.js';
 
 const EXT = new URL('../extension/', import.meta.url);
 /** (3.13) Profiles made by launch ephemeral:true; anything with this prefix and no browser is swept. */
@@ -372,9 +372,51 @@ export class EngineManager {
   async engineMemory() {
     const out = new Map();
     await Promise.all([...this.engines.values()].map(async (e) => {
-      out.set(e.info.engineId, await processTreeMemory(e.info.pid ?? null).catch((err) => ({ rssBytes: null, unavailable: err.message })));
+      let m = await processTreeMemory(e.info.pid ?? null).catch((err) => ({ rssBytes: null, unavailable: err.message }));
+      // (3.16) Windows and macOS: from the browser's own process list (SystemInfo.getProcessInfo), with the
+      // memory per process type — the 48 GB of 2026-12-11 sat in one GPU process.
+      if (m.rssBytes == null && e.conn && e.ready !== false && !e.closing) {
+        try {
+          const { processInfo } = await e.conn.send('SystemInfo.getProcessInfo', {}, null, { timeoutMs: 5_000 });
+          const list = (processInfo ?? []).map((p) => ({ id: p.id, type: p.type }));
+          if (e.info.pid && !list.some((p) => p.id === e.info.pid)) list.push({ id: e.info.pid, type: 'browser' });
+          m = await processListMemory(list);
+        } catch { /* keep the unavailable answer */ }
+      }
+      out.set(e.info.engineId, m);
     }));
     return out;
+  }
+
+  /**
+   * (3.16) The engine guard's view (daemon/hostwatch.js): every ready engine's processes as the browser
+   * itself lists them (SystemInfo.getProcessInfo: pid, type, CPU seconds) and its tabs. An engine that
+   * does not answer in 5 s is left out of this sample.
+   * → [{ engineId, pid, profile, processes: [{ id, type, cpuTime }], tabs: [{ tabId, url, title }] }]
+   */
+  async engineProcesses() {
+    const engines = [...this.engines.values()].filter((e) => e.ready !== false && !e.closing && e.conn);
+    if (!engines.length) return [];
+    const tabs = await this.listTabs().catch(() => []);
+    const rows = await Promise.all(engines.map(async (e) => {
+      try {
+        const { processInfo } = await e.conn.send('SystemInfo.getProcessInfo', {}, null, { timeoutMs: 5_000 });
+        const pid = e.info.pid ?? null;
+        const processes = (processInfo ?? []).map((p) => ({ id: p.id, type: p.type, cpuTime: p.cpuTime }));
+        // The browser process itself is listed with type "browser" by most builds; add it when it is not.
+        if (pid && !processes.some((p) => p.id === pid)) processes.push({ id: pid, type: 'browser', cpuTime: 0 });
+        return {
+          engineId: e.info.engineId,
+          pid,
+          profile: e.info.profile ?? null,
+          processes,
+          tabs: tabs.filter((t) => t.engine === e.info.engineId).map((t) => ({ tabId: t.tabId, url: t.url, title: t.title })),
+        };
+      } catch {
+        return null;
+      }
+    }));
+    return rows.filter(Boolean);
   }
 
   #requireEngine(engineId) {

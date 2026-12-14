@@ -389,9 +389,13 @@ cookies (sign the source in once: \`warm\`, or \`handoff\` a tab of the user's b
   (the default context lives until \`stop\`). A context per job? Close it when the job ends: an open context keeps its
   memory until the engine stops, and a node past its memory limit fails every launch ("did not become ready").
 - \`list\` also reports memory: \`node\` (the daemon's RSS, the machine's or container's limit, \`usedFraction\`,
-  \`nearLimit\` from 85 %) and per launched engine \`memory.rssBytes\` (its process tree, Linux only; an upper bound),
+  \`nearLimit\` from 85 %) and per launched engine \`memory\` (\`rssBytes\`, and \`byType\`: GPU process, renderers…),
   \`contextCount\`, \`tabCount\` and each context's \`tabCount\`. \`browser_status\` carries \`daemon.memory\`. A scheduler
   sends no new work to a node that is \`nearLimit\`.
+- **The engine guard**: a launched browser that grows past a few GB or keeps several CPU cores busy (a page that
+  animates continuously draws on the CPU when headless) comes back as \`hostWarning\` on your next result; past
+  16 GB G9BrowserAgent STOPS it (\`level:"stop"\`) and your tabs there are gone — open again for a fresh browser.
+  Close tabs you are done with; do not leave an animated page open in the background.
 - \`acquire\`/\`release\` hold an engine across your tabs, so a long run is not stopped by another agent finishing
   first (\`launch lease:true stopWhenReleased:true\` stops it once the last holder releases it).
 - \`versions\` lists installed browsers and the pinned Chrome for Testing (\`download:true\` fetches it).

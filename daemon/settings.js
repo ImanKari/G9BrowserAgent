@@ -47,8 +47,10 @@ export const DEFAULTS = Object.freeze({
   /**
    * (3.8.7) Warn the agents when a local server they test (or the daemon) passes `limitMb`, or grows
    * faster than `growthMbPerHour` over ten minutes or more (daemon/hostwatch.js). 0 turns a check off.
+   * (3.16) The engine guard: a launched browser over `engineWarnMb`, or busy on `engineCpuCores` cores, is
+   * warned about; one over `engineStopMb` is stopped.
    */
-  hostWatch: Object.freeze({ limitMb: 4096, growthMbPerHour: 2048 }),
+  hostWatch: Object.freeze({ limitMb: 4096, growthMbPerHour: 2048, engineWarnMb: 6144, engineStopMb: 16384, engineCpuCores: 4 }),
   /**
    * Where the desktop app updates from (desktop/lib/updater.mjs): 'official' (the default) is the
    * published G9BrowserAgent releases on GitHub and needs nothing configured; 'custom' uses `updateUrl`;
@@ -137,10 +139,12 @@ export function validateSettings(s) {
   int('maxParallel', 1, 256);
   int('idleExitMinutes', 0, 60 * 24 * 30);
   if (!isPlainObject(s.hostWatch)) {
-    problems.push('hostWatch must be an object: { "limitMb": 4096, "growthMbPerHour": 2048 } (0 turns a check off).');
+    problems.push('hostWatch must be an object: { "limitMb": 4096, "growthMbPerHour": 2048, "engineWarnMb": 6144, "engineStopMb": 16384, "engineCpuCores": 4 } (0 turns a check off).');
   } else {
-    for (const key of ['limitMb', 'growthMbPerHour']) {
+    for (const key of ['limitMb', 'growthMbPerHour', 'engineWarnMb', 'engineStopMb', 'engineCpuCores']) {
       const v = s.hostWatch[key];
+      // (3.16) The engine keys are optional in a settings file written before they existed.
+      if (v === undefined && key.startsWith('engine')) continue;
       if (!Number.isInteger(v) || v < 0 || v > 1_048_576) problems.push(`hostWatch.${key} must be an integer 0..1048576 (got ${JSON.stringify(v)}).`);
     }
   }

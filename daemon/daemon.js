@@ -126,7 +126,15 @@ export class Daemon {
     });
     this.router.survivors = this.survivors;
     // (3.8.7) The memory of the local servers the agents test, and of this daemon.
-    this.hostWatch = new HostWatch({ settings: () => this.settings.get().hostWatch, log });
+    // (3.16) The engine guard: Engine 2's browsers are watched too, and one past hostWatch.engineStopMb is stopped.
+    this.hostWatch = new HostWatch({
+      settings: () => this.settings.get().hostWatch,
+      log,
+      engines: {
+        processes: () => (this.engines.available() ? this.engines.engineProcesses() : Promise.resolve([])),
+        stop: (engineId) => this.engines.stop(engineId),
+      },
+    });
     this.router.hostWatch = this.hostWatch;
     this.router.emitUi = (topic, data) => this.broadcastUi(topic, data);
     this.router.onHaltFromEngine = (engineId, halted, by) => this.setGlobalHalt(halted, by, { except: engineId });

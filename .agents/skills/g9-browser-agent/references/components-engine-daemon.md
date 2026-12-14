@@ -56,7 +56,15 @@
   download folder kept; never the default context). `engine/memory.js` measures the node (daemon RSS,
   cgroup limit and working set, `nearLimit` ≥ 85 %) and each engine's process tree from /proc (Linux only;
   elsewhere `unavailable`): read only by `browser_engine list` and `browser_status`, never by `engineRows()`
-  (the desktop's live list stays synchronous).
+  (the desktop's live list stays synchronous). (3.16) Where /proc is not, `engineMemory` reads the browser's own
+  process list (CDP `SystemInfo.getProcessInfo`) and `pidMemory` (one `tasklist` / `ps`), with `byType`.
+  (3.16) The engine guard (`daemon/hostwatch.js`, fed by `EngineManager.engineProcesses`): every 2 min each ready
+  engine's processes, memory and CPU seconds; over `hostWatch.engineWarnMb` (6144), growing ≥ `growthMbPerHour`, or
+  on ≥ `engineCpuCores` (4) cores → a `hostWarning` naming the biggest process kind and the tabs; over
+  `engineStopMb` (16384), or over the warn size with < 5 % of the machine free → `EngineManager.stop` (graceful,
+  session cookies kept) and a `level:"stop"` warning kept 30 min. Not a frame-rate cap: CfT's
+  `--disable-frame-rate-limit` (launch.js) stays — without it input arrives at 10 Hz; a headless page that animates
+  still costs ~4 cores (measured 2026-12-14: renderer 1.7 + GPU 2.3 cores, memory flat at ~0.7 GB for 5 min).
 
 ## 6.6 `daemon/` — g9d
 

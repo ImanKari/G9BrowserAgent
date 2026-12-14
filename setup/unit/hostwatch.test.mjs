@@ -121,13 +121,90 @@ test('over the limit is warned at once; the daemon watches itself; 0 and 0 turn 
 });
 
 test('settings: hostWatch defaults, validation and a one-level merge', () => {
-  assert.deepEqual({ ...DEFAULTS.hostWatch }, { limitMb: 4096, growthMbPerHour: 2048 });
+  assert.deepEqual({ ...DEFAULTS.hostWatch }, { limitMb: 4096, growthMbPerHour: 2048, engineWarnMb: 6144, engineStopMb: 16384, engineCpuCores: 4 });
   const merged = mergeSettings(DEFAULTS, { hostWatch: { limitMb: 0 } });
-  assert.deepEqual(merged.hostWatch, { limitMb: 0, growthMbPerHour: 2048 });
+  assert.deepEqual(merged.hostWatch, { limitMb: 0, growthMbPerHour: 2048, engineWarnMb: 6144, engineStopMb: 16384, engineCpuCores: 4 });
   assert.deepEqual(validateSettings(merged), []);
   assert.ok(validateSettings(mergeSettings(DEFAULTS, { hostWatch: { limitMb: -1 } })).some((p) => p.startsWith('hostWatch.limitMb')));
   assert.ok(validateSettings(mergeSettings(DEFAULTS, { hostWatch: 5 })).some((p) => p.startsWith('hostWatch must')));
   assert.equal(typeof Settings, 'function');
+});
+
+// (3.16) The engine guard: Engine 2's browsers, sampled through their own process list.
+function engineWatch({ settings = {}, free = 0.5 } = {}) {
+  let now = 1_000_000;
+  const state = { rows: [], mem: new Map(), stopped: [] };
+  const watch = new HostWatch({
+    settings: () => ({ limitMb: 4096, growthMbPerHour: 2048, ...settings }),
+    probe: async () => new Map(),
+    selfMb: () => 100,
+    now: () => now,
+    engines: { processes: async () => state.rows, stop: async (id) => { state.stopped.push(id); state.rows = state.rows.filter((r) => r.engineId !== id); } },
+    memoryOf: async (pids) => new Map(pids.map((p) => [p, state.mem.get(p) ?? 0])),
+    freeFraction: () => free,
+  });
+  const engine = (gpuMb, cpu = 0) => {
+    state.rows = [{ engineId: 'launched-1', pid: 10, profile: 'automation', processes: [{ id: 10, type: 'browser', cpuTime: 1 }, { id: 11, type: 'gpu-process', cpuTime: cpu }, { id: 12, type: 'renderer', cpuTime: cpu }], tabs: [{ tabId: 14, url: 'https://example.test/show' }] }];
+    state.mem = new Map([[10, 100], [11, gpuMb], [12, 200]]);
+  };
+  return { watch, state, engine, advance: (ms) => { now += ms; } };
+}
+
+test('engine guard: an engine over engineWarnMb is warned about, naming its biggest process and its tabs', async () => {
+  const { watch, engine } = engineWatch();
+  engine(7000);
+  const [w] = (await watch.tick()).filter((x) => x.engineId);
+  assert.equal(w.level, 'over');
+  assert.equal(w.memoryMb, 7300);
+  assert.deepEqual(w.biggest, { type: 'gpu-process', mb: 7000, processes: 1 });
+  assert.deepEqual(w.tabs, ['https://example.test/show']);
+  assert.match(w.note, /GPU process, 6\.8 GB/);
+  assert.match(w.note, /At 16\.0 GB G9BrowserAgent stops it itself/);
+});
+
+test('engine guard: CPU cores between two samples; a busy engine is warned about', async () => {
+  const { watch, engine, advance } = engineWatch();
+  engine(300, 0);
+  assert.equal((await watch.tick()).filter((x) => x.engineId).length, 0);
+  advance(120_000);
+  engine(300, 480); // two processes × 480 s over 120 s = 8 cores
+  const [w] = (await watch.tick()).filter((x) => x.engineId);
+  assert.equal(w.level, 'cpu');
+  assert.equal(w.cpuCores, 8);
+});
+
+test('engine guard: past engineStopMb the engine is stopped and the stop is reported for 30 minutes', async () => {
+  const { watch, state, engine, advance } = engineWatch();
+  engine(48_000);
+  const gen = watch.generation;
+  const out = await watch.tick();
+  assert.deepEqual(state.stopped, ['launched-1']);
+  const w = out.find((x) => x.level === 'stop');
+  assert.ok(w, JSON.stringify(out));
+  assert.equal(out.filter((x) => x.engineId === 'launched-1').length, 1, 'only the stop, not also the "over" of the same tick');
+  assert.match(w.note, /STOPPED the launched browser launched-1 \(profile automation\)/);
+  assert.ok(watch.generation > gen);
+  advance(10 * 60_000);
+  assert.ok((await watch.tick()).some((x) => x.level === 'stop'));
+  advance(25 * 60_000);
+  assert.equal((await watch.tick()).some((x) => x.level === 'stop'), false);
+});
+
+test('engine guard: low free memory stops an engine over engineWarnMb; engineStopMb 0 never stops on size alone', async () => {
+  const low = engineWatch({ free: 0.02 });
+  low.engine(7000);
+  await low.watch.tick();
+  assert.deepEqual(low.state.stopped, ['launched-1']);
+  const off = engineWatch({ settings: { engineStopMb: 0 } });
+  off.engine(48_000);
+  await off.watch.tick();
+  assert.deepEqual(off.state.stopped, []);
+});
+
+test('engine guard: settings default the engine keys and a file without them stays valid', () => {
+  assert.equal(DEFAULTS.hostWatch.engineStopMb, 16384);
+  assert.deepEqual(validateSettings({ ...DEFAULTS, hostWatch: { limitMb: 4096, growthMbPerHour: 2048 } }).filter((p) => p.startsWith('hostWatch')), []);
+  assert.ok(validateSettings(mergeSettings(DEFAULTS, { hostWatch: { engineCpuCores: -2 } })).some((p) => p.startsWith('hostWatch.engineCpuCores')));
 });
 
 for (const { name, fn } of tests) {
