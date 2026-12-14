@@ -35,6 +35,10 @@ agent or the person: the host watch (3.8.7) watched only local servers under tes
   stopped the engine in the same tick and reported the stop; two bugs found there and fixed: the biggest process was a
   single process (the browser process, 0.2 GB) rather than the biggest kind (renderers, 0.6 GB), and the "over"
   warning of the stopping tick was reported next to the stop until the next tick.
+- **Released by hand (2026-12-15)**, together with 3.15.0 (never released on its own; its notes are folded into this
+  release): Windows here, Linux in WSL, macOS on the Mac node (which uploaded its own nine files); all 16 asset digests
+  matched the hashes taken where each was built. Checks: `check:all` 30/30, Engine 2 live 435/0, Engine 1 live PASS.
+  Not repeated by hand: the per-OS update end-to-end test (`desktop/` changed only its version number).
 
 ## 2026-12-08 — v3.15.0: close one browser context; memory of the node and of each engine
 
