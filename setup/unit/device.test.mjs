@@ -317,6 +317,42 @@ test('the lease travels with every command once acquired', async () => {
   } finally { await bridge.close(); }
 });
 
+test('(3.16.1) a settle past 30 s is waited out within the step budget; a busy leak is a warning, not the end', async () => {
+  // The bridge stays busy (a leak past its limit) for the first waitIdle answers, then settles.
+  let waits = 0;
+  const bridge = await fakeBridge({
+    answer: (command) => (command === 'ui.waitIdle' && ++waits <= 2
+      ? { ok: false, error: 'busy.leak - ui:sync:site open 32 s (its limit 30 s)' } : null),
+  });
+  try {
+    const d = driverOn(bridge);
+    const out = await d.step({ id: 's', action: 'selectItem', waitBudgetMs: 300_000, target: { automationId: 'Sites.List', text: 'North' } });
+    assert.equal(out.ok, true, out.error);
+    assert.equal(waits, 3, 'kept waiting after the leak');
+    assert.match(out.warnings?.[0] ?? '', /busy\.leak/);
+    // The budget reaches the device: the stated budget (not 30 s) bounds the wait.
+    assert.ok(d.currentSpec.waitBudgetMs === 300_000);
+  } finally { await bridge.close(); }
+});
+
+test('(3.16.1) a value assertion re-reads until it matches within waitBudgetMs; without one it reads once', async () => {
+  let reads = 0;
+  const bridge = await fakeBridge({
+    answer: (command) => (command === 'ui.find' ? { ok: true, result: { value: ++reads < 3 ? 'zzqa' : null } } : null),
+  });
+  try {
+    const d = driverOn(bridge);
+    const out = await d.step({ id: 'v', action: 'assert', target: { automationId: 'Tasks.Search' }, waitBudgetMs: 10_000, oracle: { kind: 'value', operator: 'eq', expected: '' } });
+    assert.equal(out.ok, true, out.error);
+    assert.equal(reads, 3, 'polled until the box was cleared (null counts as "")');
+    reads = 0;
+    const once = await d.step({ id: 'w', action: 'assert', target: { automationId: 'Tasks.Search' }, oracle: { kind: 'value', operator: 'eq', expected: '' } });
+    assert.equal(once.ok, false);
+    assert.equal(reads, 1);
+    assert.match(once.error, /is "zzqa", expected eq ""/);
+  } finally { await bridge.close(); }
+});
+
 // ---------------------------------------------------------------- off the path
 
 /** A bridge whose screen is the app's error screen (a profile `errorScreens` prefix). */

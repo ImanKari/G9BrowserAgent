@@ -1289,6 +1289,8 @@ async function commandRunDevice({ options, project, reportDir, target, variables
         // (3.8.2) From the MASKED outcome: the reason and the crash-log evidence go to the reports and the log.
         if (outcome.derailed) derailed = { step: index + 1, id: step.id, action: step.action, reason: outcome.error, evidence: outcome.evidence ?? null };
         steps.push({ step: index + 1, id: step.id, action: step.action, ...outcome });
+        // (3.16.1) A step that passed with a warning (an action that settled only after a busy reason's leak limit).
+        for (const w of outcome.warnings ?? []) log(options, `  ⚠ step ${index + 1} (${step.action}): ${w}`);
         if (!outcome.ok) {
           failed += 1;
           log(options, `  ✗ step ${index + 1} (${step.action}): ${outcome.error}`);

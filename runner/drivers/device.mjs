@@ -149,6 +149,9 @@ export function resolveAdb() {
 /** The start of every off-path refusal — the bridge's own (docs/DEVICE_BRIDGE.md) and this driver's. */
 export const DERAILED_PREFIX = 'DERAILED:';
 
+/** (3.16.1) The longest settle wait a step's `waitBudgetMs` can ask for after an action. */
+const SETTLE_BUDGET_CAP_MS = 600_000;
+
 /**
  * Actions that do not end in a settle wait. Every other action's settle wait already looks for an off-path app
  * (waitInSlices); these are looked at once after they ran.
@@ -429,6 +432,8 @@ export class DeviceDriver {
     // (3.8.9) An expectEvent step looks at what happened since the step BEFORE it began.
     this.stepAt = { previous: this.stepAt.current, current: Date.now() };
     // A refusal (unknown action, malformed step) stays a throw and reaches no device: the caller's contract.
+    // (3.16.1) The step being run: an action's settle wait reads its `waitBudgetMs` (actuate).
+    this.currentSpec = spec;
     const outcome = await this.stepCore(spec);
     if (outcome.derailed) return outcome;
     if (String(outcome.error ?? '').includes(DERAILED_PREFIX)) return this.derailed(outcome.error);
@@ -505,11 +510,13 @@ export class DeviceDriver {
    * Wait in slices of at most 5 s, looking for an off-path app between them. `done(res)` says a slice answered
    * what was asked; the last answer is returned when the budget runs out.
    */
-  async waitInSlices(command, args, budgetMs, done) {
+  async waitInSlices(command, args, budgetMs, done, misses = null) {
     const deadline = Date.now() + budgetMs;
     for (;;) {
       const slice = Math.max(1_000, Math.min(5_000, deadline - Date.now()));
       const res = await this.command(command, { ...args, timeoutMs: slice }, { timeoutMs: slice });
+      // (3.16.1) A slice that did not answer what was asked is not the end of the wait: the caller may keep what it said.
+      if (misses && !done(res) && res?.error) misses.push(String(res.error));
       if (String(res.error ?? '').includes(DERAILED_PREFIX)) return this.derailed(res.error);
       // Looked at on success too: an error screen is IDLE, so "idle" alone proves nothing.
       const off = await this.derailment();
@@ -658,9 +665,27 @@ export class DeviceDriver {
       // Every action ends by waiting for the app to settle. There is no sleep in this driver and
       // there must never be one: a fixed pause is what makes recorded tests flaky, and it hides
       // the very slowness it is compensating for.
-      const idle = await this.waitInSlices('ui.waitIdle', {}, 30_000, (res) => res.ok);
+      //
+      // (3.16.1) The wait is the step's `waitBudgetMs` when it gives more than 30 s (at most 10 min): a site's first sync
+      // is honestly long, and a busy reason past its leak limit (the app's `busy.leak`) is a warning on the step, not its
+      // end — it failed a selectItem with a 300 s budget at the 30 s mark. Without a budget it stays 30 s.
+      const stated = Number(this.currentSpec?.waitBudgetMs);
+      const budget = Number.isFinite(stated) && stated > 30_000 ? Math.min(stated, SETTLE_BUDGET_CAP_MS) : 30_000;
+      const started = Date.now();
+      const misses = [];
+      const idle = await this.waitInSlices('ui.waitIdle', {}, budget, (r) => r.ok, misses);
       if (idle.derailed) return idle;
-      if (!idle.ok) return { ok: false, error: `${command} ran but the app never settled: ${idle.error}` };
+      if (!idle.ok) return { ok: false, error: `${command} ran but the app never settled within ${Math.round(budget / 1000)} s: ${idle.error}` };
+      if (misses.length) {
+        const leak = misses.find((m) => /leak/i.test(m));
+        return {
+          ...res,
+          warnings: [
+            ...(res.warnings ?? []),
+            `the app settled only after ${Math.round((Date.now() - started) / 1000)} s; while waiting: ${leak ?? misses[misses.length - 1]}`,
+          ],
+        };
+      }
     }
     return res;
   }
@@ -712,10 +737,15 @@ export class DeviceDriver {
       case 'value': {
         const id = DeviceDriver.requireAssertId(spec);
         if (id.error) return id;
-        const res = await this.command('ui.find', { automationId: id.automationId });
-        if (!res.ok) return res;
-        const actual = res.result?.value ?? res.result?.text ?? null;
-        return compare(actual, oracle, `value of ${id.automationId}`);
+        // (3.16.1) With `waitBudgetMs` (at most 60 s) a mismatch is re-read every 250 ms until it matches or the budget runs
+        // out, the way `probe` and `navigate` wait: a search box cleared a moment after the step before. Without it, one read.
+        const deadline = Date.now() + Math.min(Number(spec.waitBudgetMs) > 0 ? Number(spec.waitBudgetMs) : 0, 60_000);
+        for (;;) {
+          const res = await this.command('ui.find', { automationId: id.automationId });
+          const verdict = res.ok ? compare(res.result?.value ?? res.result?.text ?? null, oracle, `value of ${id.automationId}`) : res;
+          if (verdict.ok || Date.now() >= deadline) return verdict;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
       }
       case 'onScreen': {
         // "visible" is a framework's IsVisible: true for a button half under the navigation bar. This asks
@@ -1228,9 +1258,11 @@ function requireId(value, spec) {
 function compare(actual, oracle, what) {
   const expected = oracle.expected;
   const operator = oracle.operator ?? 'eq';
+  // (3.16.1) An empty control may answer null: against an expected "" that is the same text, not "null".
+  const text = (v) => (v == null && expected === '' ? '' : String(v));
   const pass =
-    operator === 'eq' ? String(actual) === String(expected)
-    : operator === 'ne' ? String(actual) !== String(expected)
+    operator === 'eq' ? text(actual) === String(expected)
+    : operator === 'ne' ? text(actual) !== String(expected)
     : operator === 'gt' ? Number(actual) > Number(expected)
     : operator === 'gte' ? Number(actual) >= Number(expected)
     : operator === 'lt' ? Number(actual) < Number(expected)
@@ -1243,7 +1275,7 @@ function compare(actual, oracle, what) {
   }
   return pass
     ? { ok: true, detail: `${what} = ${actual}` }
-    : { ok: false, error: `${what} is ${actual}, expected ${operator} ${expected}` };
+    : { ok: false, error: `${what} is ${JSON.stringify(actual)}, expected ${operator} ${JSON.stringify(expected)}` };
 }
 
 /**

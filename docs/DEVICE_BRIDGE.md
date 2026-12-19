@@ -96,7 +96,7 @@ platform's `errorScreens` prefixes and checks that the app's process is alive.
 | `ui.snapshot` | `{ maxNodes? }` | `{ nodes: [{ automationId, … }], nodeCount, tree }` | the `aria` oracle; the off-path check |
 | `ui.find` | `{ automationId }` | `{ value?, text?, bounds? }` | `visible`, `value`, `onScreen` |
 | `ui.waitFor` | `{ automationId, timeoutMs }` | — | `navigate` (wait until that screen is shown) |
-| `ui.waitIdle` | `{ timeoutMs }` | `{ idle }` | after every action; the `idle` oracle |
+| `ui.waitIdle` | `{ timeoutMs }` | `{ idle }` | after every action (asked in slices of ≤5 s for 30 s or the step's longer `waitBudgetMs`; a refusal mid-wait is a warning); the `idle` oracle |
 | `app.busy` | — | `{ reasons: [] }` | names what kept the app busy when `idle` failed |
 | `ui.tap` | `{ automationId }` | — | `click` |
 | `ui.type` | `{ automationId, value }` | — | `type` |

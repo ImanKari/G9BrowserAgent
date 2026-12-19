@@ -5,6 +5,25 @@ Every version of G9BrowserAgent, newest first: what changed, why, and the bugs f
 capability claims and open findings are in the skill (`.agents/skills/g9-browser-agent/`), never here. "§N" in an entry
 named a section of the retired design guide; the skill reference that now holds it is given beside it.
 
+## 2026-12-19 — v3.16.1: a device action's settle wait honours the step's budget; `value` asserts poll
+
+**Why.** Field report (a project's lab, an Android phone and an iPhone, 2026-12-19): a `selectItem` with
+`waitBudgetMs: 300000` failed «ran but the app never settled» while the app's first sync of a site was honestly
+long (its busy reason past the 30 s leak limit). And an `assert` `value` with `waitBudgetMs: 10000` failed after one read.
+
+- **Settle wait** (`runner/drivers/device.mjs actuate`): the wait after an action is 30 s, or the step's `waitBudgetMs`
+  when that is longer (cap 10 min, `SETTLE_BUDGET_CAP_MS`). It was a fixed 30 s whatever the step said. Slices that
+  answer "still busy" (a leak included) no longer end anything; when the app settles late, the step passes with
+  `warnings: ["the app settled only after N s; while waiting: <the leak, else the last refusal>"]`, logged with ⚠ by
+  `g9 run`. A wait that runs out names its budget.
+- **`value` oracle:** with `waitBudgetMs` (cap 60 s) a mismatch is re-read every 250 ms until it matches, as `probe`
+  does; without one it stays a single read. The failure quotes both sides (`is "zzqa", expected eq ""`). An empty
+  control that answers null now equals `expected: ""`.
+- Not in this repository: the lab session's printed `--device-url` hint (port 8799 while the app's bridge listened
+  on 8797) comes from the lab that prints it. The runner itself takes `--device-port`, else the platform's `port`
+  in `g9.project.json`, else 8799.
+- Docs: `runner/README.md` (Waiting), `docs/DEVICE_BRIDGE.md` (`ui.waitIdle`). Tests: two in `setup/unit/device.test.mjs`.
+
 ## 2026-12-15 — v3.16.0: the engine guard — a launched browser that eats the machine is warned about, then stopped
 
 **Why.** Field report, 2026-12-11, the owner's workstation: a headless Chrome for Testing (Engine 2, profile

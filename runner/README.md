@@ -329,6 +329,12 @@ Device steps beyond the web vocabulary: `dismiss`, `tapFeature`, `zoomToFeature`
 `setup`; `waitBudgetMs` up to 120 s for a command that waits on the app); (3.9.2) on any step, `capture: {"name": "dot.path"}` puts a value of its answer into `{{name}}` for the later steps (a missing value fails the step); (3.8.9) `longPress` (`target`), `swipe` / `scroll` (`direction` up|down|left|right, optional `target`, `distance`, `durationMs`; swipe = where the finger goes, scroll = where the content goes), `screenshot` (`name`: the app window kept in `<report>/screens/`) and `expectEvent` (`kind`, `match`, `within` ms: an app event raised since the step before — read from the bridge's event stream); oracles `visible`,
 `onScreen`, `value`, `probe`, `idle`, `map`, `aria`.
 
+**Waiting (3.16.1).** Every action waits for the app to settle (`ui.waitIdle`) for 30 s, or for the step's
+`waitBudgetMs` when it is longer (at most 10 min): a long first sync is waited out, and a busy reason past its leak
+limit becomes a `warnings` entry on the step (logged with ⚠), not its failure. `navigate`, `visible` (`ui.waitFor`)
+and `probe` wait up to `waitBudgetMs`; a `value` assertion with `waitBudgetMs` (at most 60 s) re-reads every 250 ms until it
+matches, and without one it is a single read. An empty control that answers null equals `expected: ""`.
+
 **(3.8.10) `preconditions`** at the top of a device flow build its start state from bridge commands before step 1 and
 put it back after the flow, failed or not: `{ "net": "offline" | [rules], "clock": { "offsetMs": … }, "seed": 42,
 "flags": { "reduceMotion": true }, "bridge": [{ "command": …, "args": … }], "cleanup": [{ … }] }`. An unknown key is
