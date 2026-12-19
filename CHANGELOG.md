@@ -23,6 +23,10 @@ long (its busy reason past the 30 s leak limit). And an `assert` `value` with `w
   on 8797) comes from the lab that prints it. The runner itself takes `--device-port`, else the platform's `port`
   in `g9.project.json`, else 8799.
 - Docs: `runner/README.md` (Waiting), `docs/DEVICE_BRIDGE.md` (`ui.waitIdle`). Tests: two in `setup/unit/device.test.mjs`.
+- **Released by hand (2026-12-19):** Windows here, Linux in WSL, macOS on the Mac node (which uploaded its own nine
+  files); all 16 asset digests matched the hashes taken where each was built. Checks: `check:all` 30/30. Not repeated by
+  hand: the per-OS update end-to-end test and the live suites (`desktop/` changed only its version number; the change
+  is the device runner, covered offline). Channels: npm staged (owner approval), tap, winget PR, Chocolatey moderation.
 
 ## 2026-12-15 — v3.16.0: the engine guard — a launched browser that eats the machine is warned about, then stopped
 
