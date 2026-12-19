@@ -25,5 +25,9 @@ xvfb-run -a -s "-screen 0 1440x960x24" \
   node setup/docs-screenshots.mjs --out docs/assets --app desktop/dist/linux-unpacked/g9browseragent
 ```
 
+In Docker, give the container `--cap-add=SYS_ADMIN --security-opt seccomp=unconfined`: the launched browser (Watch)
+needs its sandbox's namespaces, and aborts without them ("Failed to move to new namespace"). Install Google Chrome
+(`--browser /usr/bin/google-chrome`); Debian's `chromium` is not found as a launchable engine.
+
 Without `--app`, only the Demo Shop and the side panel are photographed. Review every picture before
 committing it.

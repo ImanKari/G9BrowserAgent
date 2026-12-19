@@ -26,7 +26,12 @@ long (its busy reason past the 30 s leak limit). And an `assert` `value` with `w
 - **Released by hand (2026-12-19):** Windows here, Linux in WSL, macOS on the Mac node (which uploaded its own nine
   files); all 16 asset digests matched the hashes taken where each was built. Checks: `check:all` 30/30. Not repeated by
   hand: the per-OS update end-to-end test and the live suites (`desktop/` changed only its version number; the change
-  is the device runner, covered offline). Channels: npm staged (owner approval), tap, winget PR, Chocolatey moderation.
+  is the device runner, covered offline). Channels: npm 3.16.1 live, MCP Registry via the tap's Actions, tap, winget PR,
+  Chocolatey moderation.
+- **README pictures remade at 3.16.1** (`setup/docs-screenshots.mjs`, a throwaway container as user `demo`): they showed
+  v3.2.1 and the old icon, also on npm (which loads them from `main`). The Linux app was built in WSL because Electron's
+  download kept dropping inside the container; the launched Chrome needs `--cap-add=SYS_ADMIN --security-opt
+  seccomp=unconfined` there (its sandbox), else it aborts with "Failed to move to new namespace".
 
 ## 2026-12-15 — v3.16.0: the engine guard — a launched browser that eats the machine is warned about, then stopped
 
